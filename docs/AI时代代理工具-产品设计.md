@@ -62,7 +62,6 @@
 | **中转域名检查** | `disguise.py:381` `ANTHROPIC_BASE_URL` | 已实现 | 档案的环境一致性项 |
 | 场景模块引擎 | `modules.py`（`kind: scene|rule`，`domains/rules/cidrs/exclude/prefer_regions/group{type,auto,auto_title,probe,interval,timeout}`，`MAX_DOMAINS=400`） | Steam/GitHub/OCR/Google 反重力 | 新增 `ai-services` 场景族 |
 | 内置启动器表 | `modules.py:796 _LAUNCHERS`（key/title/icon/order/desc/**probe**/regions/domains/rules） | 已支持「自动子组按探测挑活」 | AI 场景照此形状加 |
-| 关键通道守护 | `okxguard.py`（交易域名专线守护） | 交易类 | 同模式复制为「AI 会话守护」 |
 | AI 工具接口 | `aiops.py`（40 工具，`/ai/v1/manifest`+`/ai/v1/call`） | 供外部 AI 客户端调 | 让 AI 自己查「我现在的出口可不可信」 |
 | 订阅池轮换 | `app.py:2393 _loop_sub_pool` | 多订阅 | 多出口来源 |
 | 健康探测 | `app.py:2168 _loop_health`（20s） | 只测通不通 | 升级为出口 IP 比对 + 服务可接受性 |

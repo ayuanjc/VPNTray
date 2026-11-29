@@ -17,7 +17,6 @@
 | vpntray/modules.py | 801 | 场景模块（12 个内置） |
 | vpntray/campus.py | 654 | 校园网守护 |
 | vpntray/aiops.py | 622 | 40 个 AI 工具 |
-| vpntray/okxguard.py | 508 | 交易通道守护 |
 | 合计（含其余） | 17774 | 测试 257 例 |
 
 **结论**：app.py 已是历史包袱。本次功能一行都不许往 app.py 里堆业务，只能在那里留接线（不超过 20 行）。
@@ -292,7 +291,7 @@ class ActionSpec:
 
 锁只有两把：_write_lock（落盘）、_action_lock（动作互斥）。禁止用 app.state 里的布尔当锁，1.0.0 的 state['busy'] 已经证明会卡死轮询。
 
-启动：app.start() 末尾 diag.start(self)（放在 campus/okxguard 之后，因为依赖内核就绪）。退出：diag.stop() 先，再 okxguard、campus、dnsguard，最后内核。
+启动：app.start() 末尾 diag.start(self)（放在 campus 之后，因为依赖内核就绪）。退出：diag.stop() 先，再 campus、dnsguard，最后内核。
 
 ---
 
