@@ -874,7 +874,7 @@ fix = `ACT-SWITCH-NODE`），也就是「换节点」这个动作会被直接推
 
 **后端**：`vpntray/doctor.py` 加 `hosts(app)`；`vpntray/webui.py` 加 `doctor_hosts` 与路由 `/api/doctor/hosts`（诊断路由 13 条）。
 
-**前端**：按钮 `data-act=dg-hosts`、`DG.hosts`、`dgHosts()`、`renderDoctor` 里按 trade / blocks 上色渲染结论行与条目详情。
+**前端**：按钮 `data-act=dg-hosts`、`DG.hosts`、`dgHosts()`、`renderDoctor` 里按 blocks 上色渲染结论行与条目详情。
 
 **测试**：`tests/test_doctor_host.py` 加透传与缺库两例；`tests/test_webui_doctor.py` 加路由一例。全量 305 例绿。
 
