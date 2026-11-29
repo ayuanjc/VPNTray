@@ -87,6 +87,9 @@ class SetTunTest(unittest.TestCase):
             _work_done=lambda: None,
             _set=lambda **kw: None,
             _delay_map=lambda: {},
+            # set_tun 重写配置时要一并带上 AI 档案组；桩上没有 ai_sticky，
+            # 所以按「没有档案」的真实分支给一份等价实现。
+            _build_cfg=lambda sub: configgen.build(sub, st, {}, profiles=[], exitmap=None),
             restart_kernel=_restart,
         )
         return fake, calls, _write

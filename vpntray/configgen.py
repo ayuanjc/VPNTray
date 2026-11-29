@@ -21,6 +21,23 @@ from .paths import CONFIG, DATA, MMDB, UI_DIR, ensure_dirs
 
 log = logging.getLogger("config")
 
+# ── 用户手写段（1.3.2）──────────────────────────────────────────────────
+# 这几个顶层键本程序不生成，但 mihomo 认、用户会手改。典型是 listeners：
+# 给 Claude / Codex / Gemini 各开一个固定端口的出口（7893 / 7900 / 7901）。
+# 以前 write() 是全量覆盖，用户手改的段下一次「更新订阅」就被抹掉；
+# 反过来更要命 —— 手写段里写的是旧订阅的节点名，换订阅后名字消失，而
+# mihomo 启动时对 listeners / rules 的引用是**严格校验**的：
+#   level=fatal msg="Parse config error: rules[0] [...] proxy [...] not found"
+# 整个内核起不来。reload 却走宽松路径不报错，于是炸弹被藏到下次重启才炸。
+# 所以两头都要管：生成的配置要吃掉用户手写段，吃掉之后还要把悬空引用改指主组。
+USER_KEYS = ("listeners", "hosts", "tunnels", "authentication", "tls", "experimental")
+
+# 规则里可以直接写的策略名，不需要在 proxies / proxy-groups 里存在
+SPECIAL_POLICIES = {"DIRECT", "REJECT", "PASS", "GLOBAL", "COMPATIBLE"}
+
+# 规则尾部的修饰词，是参数不是策略
+RULE_MODIFIERS = {"no-resolve", "src", "dst"}
+
 # 最前面的内网 / 本地直连，避免访问 NAS、打印机、本机服务被代理
 LAN_RULES = [
     "DOMAIN-SUFFIX,local,DIRECT",
@@ -361,6 +378,177 @@ def _ai_group(node_names: list[str], settings) -> dict[str, Any] | None:
     return {"name": AI_GROUP, "type": "select", "proxies": members}
 
 
+# 每个 AI 服务的域名。只在一个服务只有一个启用档案时才插规则 —— 两个 Claude 档案
+# 抢同一条 DOMAIN-SUFFIX,claude.ai 是没法表达的（mihomo 只认第一条），那种情况靠
+# listener 端口隔离，见 _ai_profile_listeners()。
+SERVICE_DOMAINS: dict[str, tuple[str, ...]] = {
+    "openai": ("chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com"),
+    "anthropic": ("anthropic.com", "claude.ai", "claude.com"),
+    "google-gemini": ("gemini.google.com", "generativelanguage.googleapis.com",
+                      "aistudio.google.com"),
+    "xai": ("x.ai", "grok.com"),
+    "perplexity": ("perplexity.ai",),
+    "cursor": ("cursor.com", "cursor.sh"),
+}
+
+
+def _ai_purity_filter(pool: list[str], settings) -> list[str]:
+    """出口信誉硬门槛：低于 ai_purity_floor 的节点不进 AI 组（缺口 ②）。
+
+    三条刻意的取舍：
+    · 只对有测评记录的节点生效 —— 没测过就保留（未知不等于差，和
+      aiaccounts.assign_node 一个哲学）；
+    · 过滤后池子空了就整体回退 —— 组消失等于 listener 没有，档案功能直接失效，
+      宁可放行低分节点也不能把功能搞没（modules.py:263 的老教训）；
+    · 只影响 AI 档案组，不碰主组：普通浏览不该被这个门槛限制。
+    """
+    from . import purity as _purity
+    if not pool:
+        return pool
+    try:
+        floor = int(settings.get("ai_purity_floor") or 60)
+    except (TypeError, ValueError, AttributeError):
+        floor = 60
+    if floor <= 0:
+        return pool
+    try:
+        raw = _purity.load_all() or {}
+    except Exception:  # noqa: BLE001  信誉缓存坏了不该拖垮建配置
+        return pool
+    scores: dict[str, int] = {}
+    for k, v in raw.items():
+        try:
+            scores[str(k)] = int((v or {}).get("score"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    if not scores:
+        return pool
+    keep = [n for n in pool if n not in scores or scores[n] >= floor]
+    if not keep:
+        log.warning("AI 档案出口池里 %d 个节点都低于信誉门槛 %d 分，本次不过滤"
+                    "（否则档案组会消失，功能直接失效）", len(pool), floor)
+        return pool
+    if len(keep) < len(pool):
+        log.info("出口信誉门槛 %d 分：AI 池剔除 %d 个节点", floor, len(pool) - len(keep))
+    return keep
+
+
+def _ai_profile_groups(node_names: list[str], settings,
+                       profiles: list[dict[str, Any]] | None = None,
+                       exitmap: dict[str, Any] | None = None
+                       ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """每个 AI 档案一个 select 组，成员严格限定在锁定出口 IP 的节点里。
+
+    这是 P0-3「一档一组」。为什么必须建组而不是复用主组：主组的成员是 60 个节点，
+    只要有一次手动切换或者自动测速，出口就换了，锁 IP 这件事从根上失效。
+
+    空池**不建组**并告警。mihomo 遇到引用不存在的组会整份 fatal（modules.py:263
+    已经踩过一次），所以宁可少一个组，也不能建一个空组让规则指向它。
+    """
+    from . import ai_exitmap as _em
+    from . import aiaccounts as _ac
+
+    if profiles is None:
+        try:
+            profiles = _ac.load().get("profiles") or []
+        except Exception:  # noqa: BLE001
+            profiles = []
+    if exitmap is None:
+        try:
+            exitmap = _em.load()
+        except Exception:  # noqa: BLE001
+            exitmap = None
+    have = set(node_names)
+    groups: list[dict[str, Any]] = []
+    for prof in profiles:
+        if not bool(prof.get("enabled", True)):
+            continue
+        want = str(prof.get("locked_ip") or "")
+        if not want:
+            continue
+        pool = [n for n in _em.pool(exitmap, want) if n in have]
+        gname = _ac.bind_group(str(prof.get("id") or ""))
+        if not pool:
+            log.warning("AI 档案 %s 锁在 %s，但画像里没有这个出口的可用节点，"
+                        "本轮不建组（先重建出口画像）", prof.get("id"), want)
+            continue
+        pin = str(prof.get("bind_node") or "")
+        if pin in pool:
+            pool = [pin] + [n for n in pool if n != pin]
+        raw_pool = list(pool)
+        pool = _ai_purity_filter(pool, settings)
+        if _em.is_v6(want):
+            log.warning("AI 档案 %s 锁的是 IPv6 出口 %s：地址族一变，服务端可能当成"
+                        "另一台设备，建议换成 IPv4 出口重锁", prof.get("id"), want)
+        groups.append({"name": gname, "type": "select", "proxies": list(pool)})
+        log.info("AI 档案组 %s：%d 个节点（池 %d），出口锚定 %s%s",
+                 gname, len(pool), len(raw_pool), want, " [IPv6]" if _em.is_v6(want) else "")
+    return groups, []
+
+
+def _ai_profile_listeners(profiles: list[dict[str, Any]] | None,
+                          groups: list[dict[str, Any]],
+                          settings) -> list[dict[str, Any]]:
+    """每个档案一个本地 mixed 端口，固定在它的档案组上。
+
+    端口隔离是「两个 Claude 账号共存」的唯一干净解法：同一台机器上开两个终端，
+    一个 HTTPS_PROXY 指 17891、另一个指 17892，内核按 inbound 分流到各自的组，
+    互不影响。规则做不到这件事 —— 域名相同，规则只能指一个组。
+    """
+    from . import aiaccounts as _ac
+
+    if profiles is None:
+        try:
+            profiles = _ac.load().get("profiles") or []
+        except Exception:  # noqa: BLE001
+            profiles = []
+    made = {g["name"] for g in groups}
+    base = int(settings.get("ai_port_base") or 17891)
+    out: list[dict[str, Any]] = []
+    for i, prof in enumerate(profiles):
+        gname = _ac.bind_group(str(prof.get("id") or ""))
+        if gname not in made:
+            continue          # 没建组就不给端口，否则 inbound 指向不存在的组会 fatal
+        port = base + i
+        out.append({"name": "ai-" + str(prof.get("id")), "type": "mixed",
+                    "port": port, "listen": "127.0.0.1", "proxy": gname})
+    return out
+
+
+def _ai_profile_rules(profiles: list[dict[str, Any]] | None,
+                      groups: list[dict[str, Any]]) -> list[str]:
+    """单档案服务的域名规则，插在规则最前面。
+
+    多档案同服务时不插：同一条域名规则只能指一个组，硬插会让其中一个账号被悄悄
+    送到另一个人的出口 —— 那正是本产品最不能出的错。
+    """
+    from . import aiaccounts as _ac
+
+    if profiles is None:
+        try:
+            profiles = _ac.load().get("profiles") or []
+        except Exception:  # noqa: BLE001
+            profiles = []
+    made = {g["name"] for g in groups}
+    by_service: dict[str, list[str]] = {}
+    for prof in profiles:
+        if not bool(prof.get("enabled", True)):
+            continue
+        gname = _ac.bind_group(str(prof.get("id") or ""))
+        if gname not in made:
+            continue
+        by_service.setdefault(str(prof.get("service") or ""), []).append(gname)
+    rules: list[str] = []
+    for svc, names in by_service.items():
+        if len(names) > 1:
+            log.warning("服务 %s 有 %d 个 AI 档案，域名规则无法表达，"
+                        "这些档案只能靠各自的 listener 端口区分", svc, len(names))
+            continue
+        for dom in SERVICE_DOMAINS.get(svc, ()):
+            rules.append(f"DOMAIN-SUFFIX,{dom},{names[0]}")
+    return rules
+
+
 def _scene_groups(node_names: list[str], settings, delays) -> tuple[list[dict[str, Any]], set[str]]:
     """Steam / GitHub 场景组，外加「哪几个场景真的建了组」。
 
@@ -671,7 +859,9 @@ def _assemble(sub: dict[str, Any], settings, dns: dict[str, Any],
 
 
 def build(sub: dict[str, Any], settings,
-          delays: dict[str, Any] | None = None) -> dict[str, Any]:
+          delays: dict[str, Any] | None = None,
+          profiles: list[dict[str, Any]] | None = None,
+          exitmap: dict[str, Any] | None = None) -> dict[str, Any]:
     """sub: subscription.normalize() 的结果。
 
     只负责串流程，具体职责在下面几个私有函数里：
@@ -709,13 +899,139 @@ def build(sub: dict[str, Any], settings,
     if kept:
         log.info("模块组：%s", "、".join(g["name"] for g in kept))
 
+    # AI 档案组插在最前面（用户最想先看到的就是自己的账号出口），
+    # 重名直接跳过 —— 和场景组同一套规矩：宁可少一个组，不能让内核 fatal。
+    ai_prof_groups, _ = _ai_profile_groups(node_names, settings, profiles, exitmap)
+    taken2 = {g["name"] for g in groups}
+    for g in ai_prof_groups:
+        if g["name"] in taken2:
+            log.warning("AI 档案组 %r 与已有策略组重名，本轮跳过", g["name"])
+            continue
+        groups.insert(0, g)
+        taken2.add(g["name"])
+    ai_prof_groups = [g for g in ai_prof_groups if g["name"] in taken2]
+
     rules = _rules(sub, main_group, ai is not None, scene_on, groups)
-    return _assemble({**sub, "proxy-groups": groups}, settings,
-                     _dns(sub, main_group), groups, rules)
+    profile_rules = _ai_profile_rules(profiles, ai_prof_groups)
+    if profile_rules:
+        # 域名规则按「越具体越靠前」插到最前面，压过场景组和主组
+        rules = profile_rules + [r for r in rules if r not in profile_rules]
+    cfg = _assemble({**sub, "proxy-groups": groups}, settings,
+                    _dns(sub, main_group), groups, rules)
+    cfg = _sanitize(cfg, main_group)
+    listeners = _ai_profile_listeners(profiles, ai_prof_groups, settings)
+    if listeners:
+        # 必须在 _sanitize 之后合并：用户手写的 listeners 是那一步才从磁盘搬进来的，
+        # 先合并会让 _adopt_user_keys 以为「新配置已经有 listeners」而整段丢掉。
+        old = cfg.get("listeners") if isinstance(cfg.get("listeners"), list) else []
+        mine = {l["name"] for l in listeners}
+        cfg["listeners"] = [l for l in old if isinstance(l, dict) and l.get("name") not in mine] + listeners
+    return cfg
 
 
 
 from .settings import port_setting as _port  # 端口收敛的唯一实现
+
+
+def _load_existing() -> dict[str, Any]:
+    """读当前磁盘上的 config.yaml。不存在 / 半截 / 不是字典都当空。"""
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _adopt_user_keys(cfg: dict[str, Any], existing: dict[str, Any]) -> list[str]:
+    """把用户手写的顶层段搬进新配置，返回搬了哪些键。"""
+    moved = []
+    for key in USER_KEYS:
+        if key in existing and key not in cfg:
+            cfg[key] = existing[key]
+            moved.append(key)
+    return moved
+
+
+def _known_policies(cfg: dict[str, Any]) -> set[str]:
+    """配置里所有可以作为策略被引用的名字。"""
+    known = set(SPECIAL_POLICIES)
+    for item in cfg.get("proxies") or []:
+        if isinstance(item, dict) and item.get("name"):
+            known.add(item["name"])
+    for g in cfg.get("proxy-groups") or []:
+        if isinstance(g, dict) and g.get("name"):
+            known.add(g["name"])
+    return known
+
+
+def _rule_policy(rule: str) -> str | None:
+    """取出规则真正生效的策略名；结构太怪解析不出来就返回 None（放过不修）。"""
+    parts = [p.strip() for p in str(rule).split(",")]
+    if not parts or not parts[0]:
+        return None
+    kind = parts[0].upper()
+    if kind in ("MATCH", "FINAL"):
+        return parts[1] if len(parts) > 1 else None
+    if kind.startswith(("AND", "OR", "NOT")):
+        return parts[-1] or None
+    if kind == "RULE-SET":
+        return parts[2] if len(parts) > 2 else None
+    if kind == "SUB-RULE":
+        return parts[-1] or None
+    for p in reversed(parts[1:]):
+        if p.lower() not in RULE_MODIFIERS:
+            return p or None
+    return None
+
+
+def _rewire(rule: str, policy: str, target: str) -> str:
+    """把规则里最后出现的 policy 换成 target（前面匹配的域名段一个字不动）。"""
+    i = rule.rfind(policy)
+    if i < 0:
+        return rule
+    return rule[:i] + target + rule[i + len(policy):]
+
+
+def _sanitize(cfg: dict[str, Any], main_group: str) -> dict[str, Any]:
+    """吃掉用户手写段，并把指向不存在策略的 listeners / rules 改指主组。
+
+    为什么必须在写盘前做：mihomo 生成 config 时对 listeners 与 rules 的引用
+    是严格校验的，一条悬空就 fatal 起不来；而 reload 不校验 —— 用户点「更新
+    订阅」时一切正常，下次开机内核直接不启动，表现是整机断网。
+    """
+    existing = _load_existing()
+    if existing:
+        moved = _adopt_user_keys(cfg, existing)
+        if moved:
+            log.info("保留用户手写配置段：%s", "、".join(moved))
+
+    known = _known_policies(cfg)
+
+    fixed_listeners = 0
+    for item in cfg.get("listeners") or []:
+        if not isinstance(item, dict):
+            continue
+        proxy = item.get("proxy")
+        if proxy and proxy not in known:
+            log.warning("listener %s 指向不存在的节点 %r，改指 %s",
+                        item.get("name") or "?", proxy, main_group)
+            item["proxy"] = main_group
+            fixed_listeners += 1
+    if fixed_listeners:
+        log.info("修正 %d 条 listener 的悬空绑定", fixed_listeners)
+
+    fixed_rules = 0
+    rules = cfg.get("rules") or []
+    for i, rule in enumerate(rules):
+        policy = _rule_policy(rule)
+        if policy and policy not in known:
+            log.warning("规则 %r 指向不存在的策略 %r，改指 %s", rule, policy, main_group)
+            rules[i] = _rewire(str(rule), policy, main_group)
+            fixed_rules += 1
+    if fixed_rules:
+        log.info("修正 %d 条指向不存在策略的规则", fixed_rules)
+    return cfg
 
 
 def write(cfg: dict[str, Any]) -> str:

@@ -104,10 +104,11 @@ class FrontendIATest(unittest.TestCase):
         self.html = INDEX.read_text(encoding="utf-8")
 
     def test_six_views_only(self) -> None:
-        # 1.3.0：AI 单独成页（第 4 位）。旧 nodes/scenes/subs 仍然只能靠别名跳转。
+        # 1.4.0：按用户任务重排 —— 节点（含订阅）/ 分流（模块 + 直连白名单）独立成页，
+        # 工具页拆散（解析/OCR/校园网进设置，GitHub 进修复）。旧页名只能靠别名跳转。
         views = re.findall(r'data-view="([a-z]+)"', self.html)
-        self.assertEqual(views, ["home", "fix", "speed", "ai", "tools", "settings"])
-        for dead in ("view-nodes", "view-scenes", "view-subs"):
+        self.assertEqual(views, ["home", "speed", "rules", "ai", "fix", "settings"])
+        for dead in ("view-nodes", "view-scenes", "view-subs", "view-tools"):
             self.assertNotIn('id="' + dead + '"', self.html, "旧页面还留着：" + dead)
 
     def test_ai_page_wired(self) -> None:
@@ -137,7 +138,17 @@ class FrontendIATest(unittest.TestCase):
 
     def test_legacy_view_links_aliased(self) -> None:
         self.assertIn("var VIEW_ALIAS", self.html)
-        for old in ("nodes", "scenes", "subs"):
+        for old in ("nodes", "scenes", "subs", "tools"):
             self.assertIn(old + ":", self.html)
+
+    def test_ui_regressions_140(self) -> None:
+        # 1.4.0 整理时修掉的几处，防止改回去
+        self.assertIn(".banner[hidden]{display:none}", self.html, "banner 的 display:flex 会盖掉 hidden")
+        self.assertIn("window.scrollTo(0, 0)", self.html, "换页要回到顶部")
+        self.assertIn("t.closest('.chip[data-reg]')", self.html, "地区筛选只能响应地区芯片")
+        self.assertIn("function plain(s)", self.html, "节点名展示前要去掉国旗 emoji")
+        self.assertIn("a === 'nodes-all'", self.html)
+        self.assertIn('data-act="nodes-all"', self.html)
+        self.assertRegex(self.html, r"if \(!on && !\(await ask\('断开连接'", "断开连接要先确认")
 if __name__ == "__main__":
     unittest.main()

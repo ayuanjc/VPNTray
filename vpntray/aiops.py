@@ -222,6 +222,105 @@ def _t_ai_toggle(app, args):
     return {"ok": ok, "error": err}
 
 
+# ── AI 档案：一个账号一个出口（1.4.0）──
+_PROFILE_KEYS = ("id", "service", "name", "enabled", "purity_floor",
+                 "region_allow", "region_deny", "tz_follow", "launcher")
+
+
+def _profile_patch(args: dict) -> dict:
+    """只挑 upsert 认的键。
+
+    为什么不让 args 原样进去：AI 客户端是外部输入，多塞一个 locked_ip 想绕过
+    解锁流程是最容易犯的错；upsert 虽然会忽略它，但在这里挡掉更早、更好解释。
+    """
+    raw = args.get("profile")
+    src = raw if isinstance(raw, dict) else args
+    out = {}
+    for k in _PROFILE_KEYS:
+        if k not in src:
+            continue
+        if k == "purity_floor":
+            out[k] = _i(src, k, 60, 0, 100)
+        elif k in ("enabled", "tz_follow"):
+            out[k] = _b(src, k, True)
+        elif k in ("region_allow", "region_deny"):
+            v = src.get(k)
+            out[k] = [str(x).strip()[:16] for x in v if str(x).strip()][:8] if isinstance(v, list) else []
+        else:
+            out[k] = _s(src, k, cap=120)
+        if k == "id":
+            out[k] = out[k].lower()[:32]
+    return out
+
+
+def _t_ai_profiles(app, args):
+    st = app.ai_state()
+    return {"ok": True, "view": st.get("view"), "sticky": st.get("sticky"),
+            "building": st.get("building"), "profiles": st.get("profiles") or [],
+            "exitmap": st.get("exitmap") or {}}
+
+
+def _t_ai_profile_save(app, args):
+    patch = _profile_patch(args)
+    if not patch:
+        return {"ok": False, "error": "至少给 id，或给 service + name 新建"}
+    ok, note = app.ai_profile_save(patch)
+    return {"ok": ok, "warning": note if ok else "",
+            "error": "" if ok else note,
+            "profiles": (app.ai_state().get("profiles") or [])}
+
+
+def _t_ai_profile_delete(app, args):
+    pid = _s(args, "id", cap=32).lower()
+    if not pid:
+        return {"ok": False, "error": "缺少 id"}
+    ok, note = app.ai_profile_delete(pid)
+    return {"ok": ok, "error": "" if ok else note}
+
+
+def _t_ai_profile_lock(app, args):
+    pid = _s(args, "id", cap=32).lower()
+    if not pid:
+        return {"ok": False, "error": "缺少 id"}
+    # ip 留空 = 让程序自己查当前出口（画像 → trace）；查不到会回报原因
+    ok, note = app.ai_profile_lock(pid, _s(args, "ip", cap=64))
+    return {"ok": ok, "warning": note if ok else "", "error": "" if ok else note}
+
+
+def _t_ai_profile_unlock(app, args):
+    pid = _s(args, "id", cap=32).lower()
+    if not pid:
+        return {"ok": False, "error": "缺少 id"}
+    ok, note = app.ai_profile_unlock(pid, _s(args, "why", cap=120))
+    return {"ok": ok, "error": "" if ok else note}
+
+
+def _t_ai_exitmap(app, args):
+    st = app.ai_state()
+    return {"ok": True, "exitmap": st.get("exitmap") or {}, "building": st.get("building")}
+
+
+def _t_ai_exitmap_build(app, args):  # noqa: ARG001
+    return app.ai_exitmap_build()
+
+
+def _t_ai_consist(app, args):
+    return {"ok": True, "consist": app.ai_consist(_s(args, "id", cap=32).lower())}
+
+
+def _t_ai_consist_apply(app, args):
+    action = _s(args, "action", cap=16).lower()
+    if action not in ("align_tz", "restore_tz"):
+        return {"ok": False, "error": "action 只能是 align_tz / restore_tz"}
+    ok, msg = app.ai_consist_apply(action, _s(args, "id", cap=32).lower())
+    return {"ok": ok, "message": msg}
+
+
+def _t_ai_sticky(app, args):
+    ok, err = app.ai_sticky_set(_b(args, "on", True))
+    return {"ok": ok, "error": err}
+
+
 def _t_node_select(app, args):
     name = _s(args, "name", cap=120)
     if not name:
@@ -440,6 +539,38 @@ _reg("ai.select", "write", "钉 AI 出口", "把 AI 组钉到指定节点",
      {"name": "节点名"}, _t_ai_select)
 _reg("ai.toggle", "write", "开关 AI 通道", "AI 域名是否走独立组",
      {"on": "true / false"}, _t_ai_toggle)
+_reg("ai.profiles", "read", "AI 档案列表",
+     "每个 AI 账号的出口锁定状态：locked_ip / 池大小 / 绑定节点 / 探针 / 漂移次数",
+     {}, _t_ai_profiles)
+_reg("ai.profile.save", "write", "新建或改档案",
+     "只改 name/service/enabled/purity_floor/region_allow/region_deny/tz_follow/launcher；"
+     "locked_ip 不在这里改（锁 IP 走 ai.profile.lock，解锁走 ai.profile.unlock）",
+     {"id": "留空=新建", "service": "openai|anthropic|google-gemini|xai|perplexity|cursor|custom",
+      "name": "显示名", "purity_floor": "0-100", "region_allow": "国家码数组",
+      "region_deny": "国家码数组", "tz_follow": "true=时区跟着出口"},
+     _t_ai_profile_save, {"service": "anthropic", "name": "Claude 主号"})
+_reg("ai.profile.delete", "write", "删除档案", "只删本机记录，不动账号本身",
+     {"id": "档案 id"}, _t_ai_profile_delete, {"id": "claude-main"})
+_reg("ai.profile.lock", "write", "锁定出口 IP",
+     "把这个账号钉在当前出口。ip 留空＝程序自己查（画像 → 实测）；换节点时只允许同 IP 的节点",
+     {"id": "档案 id", "ip": "留空=自动"}, _t_ai_profile_lock, {"id": "claude-main"})
+_reg("ai.profile.unlock", "write", "解锁出口 IP",
+     "解锁后出口跟着节点走，服务端会看到 IP 变化（会记一条漂移）",
+     {"id": "档案 id", "why": "原因"}, _t_ai_profile_unlock, {"id": "claude-main", "why": "换号了"})
+_reg("ai.exitmap", "read", "出口画像", "节点 → 出口 IP 的聚类结果与新鲜度",
+     {}, _t_ai_exitmap)
+_reg("ai.exitmap.build", "full", "重建出口画像",
+     "逐个节点实测真实出口并聚类，几十个节点要几分钟；跑完自动切回原节点。"
+     "期间不要手动切节点（会抢 selector）", {}, _t_ai_exitmap_build, {}, long=True)
+_reg("ai.consist", "read", "环境自洽检查",
+     "出口国家 vs 系统时区 / 语言 / 字体 / ANTHROPIC_BASE_URL 中转域名，给出必改与建议",
+     {"id": "档案 id，留空用默认服务"}, _t_ai_consist, {"id": "claude-main"})
+_reg("ai.consist.apply", "full", "修环境自洽",
+     "align_tz=把系统时区对齐到出口国（可还原）；restore_tz=还原成原时区",
+     {"action": "align_tz|restore_tz", "id": "档案 id"}, _t_ai_consist_apply,
+     {"action": "align_tz"})
+_reg("ai.sticky", "write", "出口守护开关",
+     "关掉后不拦节点切换（换节点就可能换 IP）", {"on": "true / false"}, _t_ai_sticky, {"on": True})
 _reg("node.select", "write", "切换主组节点", "主策略组换一个出口",
      {"name": "节点名"}, _t_node_select)
 _reg("mode.set", "write", "运行模式", "rule / global / direct",

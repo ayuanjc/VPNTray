@@ -175,6 +175,55 @@ def _rotate_kernel_log() -> None:
         log.warning("kernel.log 轮转失败（继续写原文件）: %s", e)
 
 
+def _polish_config(settings: dict | None = None) -> bool:
+    """启动前把 config.yaml 里指向不存在策略的 listeners / rules 修掉。
+
+    为什么要在内核启动这一层做：这份文件不只本程序在写。实测过本机上另一个
+    脚本/客户端每 20 秒左右写回一次，带着「指向已经下线节点」的规则（节点名
+    是旧订阅时代的，新订阅里根本没有）。而 mihomo 对 rules 的策略名是严格校验
+    的，一条悬空就整份配置 fatal，日志里只写 proxy [...] not found，用户看到的
+    现象是「所有节点全挂」——完全联想不到是规则文件的问题。
+
+    这里不重新生成配置，只做「读盘 → 修 → 写回」，用户手写的段一字不动；
+    没检出悬空时连文件都不碰，避免无谓的重排。
+
+    返回是否改动过。
+    """
+    try:
+        import yaml
+
+        from . import configgen
+        if not CONFIG.exists():
+            return False
+        with open(CONFIG, encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+        if not isinstance(cfg, dict):
+            return False
+        groups = cfg.get("proxy-groups") or []
+        names = {g.get("name") for g in groups}
+        main = str((settings or {}).get("main_group") or "")
+        if main not in names:
+            sel = [g.get("name") for g in groups
+                   if str(g.get("type") or "").lower() == "select"]
+            main = str(sel[0]) if sel else "GLOBAL"
+        before = yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)
+        cfg = configgen._sanitize(cfg, main)
+        after = yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)
+        if after == before:
+            return False
+        tmp = CONFIG.with_name(CONFIG.name + ".polish")
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(after)
+        tmp.replace(CONFIG)
+        log.warning("启动前修正配置：%s 里有引用不存在的策略，已改指 %s"
+                    "（内核遇到这种规则会整份 fatal，表现为所有节点全挂）",
+                    CONFIG.name, main)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("启动前配置自检跳过：%s", e)
+        return False
+
+
 class Kernel:
     def __init__(self, api, settings) -> None:
         self.api = api
@@ -238,6 +287,7 @@ class Kernel:
                     log.error(self.last_error)
                     return False
 
+        _polish_config(self.settings)
         ensure_geo_assets()
         LOGS.mkdir(parents=True, exist_ok=True)
         _rotate_kernel_log()

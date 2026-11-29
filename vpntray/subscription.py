@@ -21,6 +21,7 @@ from typing import Any
 import requests
 import yaml
 
+from . import sublinks
 from .paths import SUB_CACHE, ensure_dirs
 
 log = logging.getLogger("sub")
@@ -36,6 +37,14 @@ class SubscriptionError(RuntimeError):
 INFO_MARKERS = (
     "剩余流量", "套餐到期", "到期时间", "流量重置", "距离下次",
     "官网", "群组", "订阅地址", "重置日", "有效期",
+    # 机场的「软拒绝」占位节点：账号设备数超限 / 被限流时，订阅照样 HTTP 200，
+    # 但 proxies 里只剩这一条连不通的假节点。不认它就会把好配置覆盖成 0 节点，
+    # 用户看到的是「所有节点突然全挂」，日志里只有 authentication failed。
+    "设备过多", "设备超限", "使用设备", "同时在线", "登录设备", "设备数",
+    # 同一家机场换个 UA 又会回另一种假内容：实测同一个订阅在 ClashforWindows
+    # 的 UA 下返回 3 个节点「不支持您的代理软件 / 请换用支持的代理软件 / 官网地址」。
+    # 不认这些词，UA 协商就会「降级成功」—— 比直接失败更糟，会把好配置覆盖成假节点。
+    "不支持您的代理软件", "换用支持", "请换用", "官网地址",
 )
 
 
@@ -247,7 +256,8 @@ def fetch(url: str, ua: str, local_port: int, timeout: int = 25) -> bytes:
                                 f"订阅过大：超过 {limit // 1024 // 1024} MB")
                     content = bytes(buf)
             if len(content) < 64:
-                raise SubscriptionError(f"内容过短: {len(content)} bytes")
+                raise SubscriptionError(
+                    f"订阅没返回内容（{len(content)} 字节）——链接可能已失效或被机场限流，换一条订阅再更新")
             via = prox.get("http_proxy") or "direct"
             log.info("订阅下载成功 via %s, %d bytes", via, len(content))
             return content
@@ -255,6 +265,53 @@ def fetch(url: str, ua: str, local_port: int, timeout: int = 25) -> bytes:
             last = e
             log.warning("订阅下载失败 via %s: %s", prox.get("http_proxy") or "direct", e)
     raise SubscriptionError(f"订阅下载失败: {last}")
+
+
+# 机场按 UA 决定回什么格式：写 clash.meta 多半给 YAML，写 v2rayN 给 base64 链接列表，
+# 写浏览器就给网页。用户自己的 sub_ua 优先，解析失败再按这张表换着试。
+UA_CANDIDATES = ("clash.meta", "v2rayN/6.31", "ClashforWindows/0.20.39")
+
+# 只有「格式不对」才值得换 UA；HTTP 4xx / 超时换 UA 只是白等
+# 只有「格式不对」才值得换 UA。特别注意**没有**「没有可用节点」「占位节点」：
+# 那两种是账号级软拒绝，换 UA 只会拿到另一种形式的假内容（实测：clash.meta 报
+# 设备过多 → 换成 ClashforWindows 拿到「不支持您的代理软件」三个假节点后"成功"）。
+_UA_RETRY_HINTS = ("不是 YAML", "是网页不是订阅", "分享链接格式", "proxy-groups",
+                   "不是字典", "解析失败")
+
+
+def _ua_order(ua: str) -> list[str]:
+    out: list[str] = []
+    for u in (ua, *UA_CANDIDATES):
+        u = (u or "").strip()
+        if u and u not in out:
+            out.append(u)
+    return out
+
+
+def _retry_with_ua(err: Exception) -> bool:
+    msg = str(err)
+    return any(h in msg for h in _UA_RETRY_HINTS)
+
+
+def fetch_and_parse(url: str, ua: str = "clash.meta", local_port: int = 7891,
+                    timeout: int = 25) -> tuple[bytes, dict[str, Any], str]:
+    """下载 + 解析，UA 不对就换一个再试。
+
+    返回 (原始字节, 解析结果, 真正成功的 UA)。代价是最多多花两轮请求，
+    换来的是「这家机场只认 v2rayN」的情况直接能用，而不是甩用户一脸 YAML 报错。
+    """
+    tried: list[str] = []
+    ordered = _ua_order(ua)
+    for i, candidate in enumerate(ordered):
+        try:
+            raw = fetch(url, candidate, local_port, timeout)
+            return raw, parse(raw), candidate
+        except SubscriptionError as e:
+            tried.append(f"{candidate}: {e}")
+            if not _retry_with_ua(e) or i == len(ordered) - 1:
+                break
+            log.info("订阅用 UA %s 解析失败（%s），换下一个 UA 重试", candidate, e)
+    raise SubscriptionError("；".join(tried)[:600])
 
 
 def _maybe_base64(text: str) -> str:
@@ -313,6 +370,36 @@ def parse(content: bytes) -> dict[str, Any]:
     if len(text) > MAX_SUB_BYTES:
         # base64 解出来的可能比原始体还大，解码后再卡一次
         raise SubscriptionError(f"订阅过大：解码后 {len(text) / 1024 / 1024:.1f} MB")
+
+    # 机场在「订阅到期 / 链接失效 / 需要换客户端 UA」时照样回 200，正文是一个网页。
+    # 以前这种内容掉进 yaml.safe_load 只会得到「订阅内容不是 YAML 字典」，
+    # 用户完全不知道发生了什么。
+    head = text.lstrip()[:400].lower()
+    if head.startswith("<") or "<html" in head or "<!doctype html" in head:
+        raise SubscriptionError(
+            "机场返回的是网页不是订阅 —— 多半是订阅到期、链接失效，"
+            "或者这个链接只认某个客户端的 UA。先换一条订阅试试；"
+            "要在设置里把 sub_ua 改成 v2rayN/6.31 也可以再拉一次")
+
+    # 第二大类：分享链接格式（base64 过或明文），v2rayN / Shadowrocket / NekoBox 那半个世界
+    if sublinks.is_link_sub(text):
+        cfg = sublinks.parse_sub(text)
+        if not cfg["proxies"]:
+            raise SubscriptionError(
+                "订阅是分享链接格式，但没有一条能解析：%s"
+                % ("；".join(cfg.get("_links_bad") or [])[:200] or "空订阅"))
+        # 分享链接格式同样会被软拒绝：实测某条订阅回 688 字节，三条链接的备注分别是
+        # 「使用的设备过多」「请去官网获取新订阅链接」。不过滤的话这 3 个假节点会进
+        # 配置，界面看着「有 3 个节点」，其实一个都不通。
+        real = [p for p in cfg["proxies"] if not is_info_node(str(p.get("name") or ""))]
+        if not real:
+            raise SubscriptionError(
+                "订阅是分享链接格式，但里面全是占位节点（%s）—— 多半是设备数超限/账号被"
+                "限流，先关掉其它客户端（或其它设备上的同账号）再更新"
+                % "、".join(str(p.get("name") or "") for p in cfg["proxies"])[:200])
+        cfg["proxies"] = real
+        return cfg
+
     try:
         cfg = yaml.safe_load(text)
     except (yaml.YAMLError, RecursionError) as e:
@@ -328,8 +415,25 @@ def parse(content: bytes) -> dict[str, Any]:
         cfg["proxies"] = []
     if not isinstance(cfg.get("proxies"), list):
         raise SubscriptionError("订阅的 proxies 不是列表")
-    if not isinstance(cfg.get("proxy-groups"), list) or not cfg["proxy-groups"]:
-        raise SubscriptionError("订阅里没有 proxy-groups")
+    # 市面上有一半的机场不给 proxy-groups（只给 proxies + rules，甚至只给 proxies）：
+    # 组本来就是 configgen 按地区和场景重建的，这里强行要求等于把可用订阅判死。
+    if not isinstance(cfg.get("proxy-groups"), list):
+        cfg["proxy-groups"] = []
+    # proxies 全空是合法的（proxy-providers 形态），但「有 proxies 却全是占位节点」
+    # 一定是机场在软拒绝：设备数超限、被限流、套餐到期。这时后面的 save_cache
+    # 会把这份垃圾内容当成新订阅存下来，必须在这里拦掉。
+    inline = cfg["proxies"]
+    if inline:
+        real = [p for p in inline
+                if isinstance(p, dict) and isinstance(p.get("name"), str)
+                and not is_info_node(p["name"])]
+        if not real:
+            names = [p["name"] for p in inline
+                     if isinstance(p, dict) and isinstance(p.get("name"), str)]
+            raise SubscriptionError(
+                "订阅里没有可用节点，机场返回：%s —— 多半是设备数超限/账号被限流，"
+                "先关掉其它客户端（或其它设备上的同账号）再更新"
+                % ("、".join(names[:3]) or "（空）"))
     return cfg
 
 
@@ -348,6 +452,12 @@ def normalize(cfg: dict[str, Any]) -> dict[str, Any]:
             continue
         raw_proxies.append(p)
     info = [p["name"] for p in raw_proxies if is_info_node(p["name"])]
+    if not any(not is_info_node(p["name"]) for p in raw_proxies):
+        # parse 已经拦了「全是占位」的情况，这里再兜一次缓存/直调路径：
+        # 0 个真节点写进配置等于把用户网络一键关掉。
+        raise SubscriptionError(
+            "订阅里没有可用节点（机场可能限流、设备数超限或套餐到期）：%s"
+            % ("、".join(info[:3]) or "空订阅"))
 
     # 同名节点会让 mihomo 直接拒绝加载（proxy name duplicated），必须去重
     proxies: list[dict[str, Any]] = []

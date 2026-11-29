@@ -17,7 +17,7 @@ from typing import Any, Callable
 import requests
 
 from . import __version__ as _VERSION
-from . import autostart, campus, configgen, disguise, dnsguard, doctor, github_ops, hotspot, kernel as kernel_mod, modules as modules_mod, netguard, ocrbridge, okxguard, purity, subscription, sysproxy
+from . import aiaccounts, aiconsist, ai_exitmap, aisticky, autostart, campus, configgen, disguise, dnsguard, doctor, github_ops, hotspot, kernel as kernel_mod, modules as modules_mod, netguard, ocrbridge, okxguard, purity, subscription, sysproxy
 from .api import ApiError, MihomoAPI
 from .kernel import Kernel
 from .paths import BIN, CONFIG, DELAYS, LOGS, SUB_CACHE, UI_DIR, ensure_dirs
@@ -112,6 +112,14 @@ class App:
             secret=self.settings.get("secret", ""),
         )
         self.kernel = Kernel(self.api, self.settings)
+        # AI 出口守卫：一个账号一个固定出口。它自己管档案与画像，app 只提供
+        # 「内核能不能独占」这一个开关 —— 画像遍历节点期间任何人都不许碰 selector。
+        self.ai_sticky = aisticky.AiSticky(
+            self.settings, self.api,
+            port=_int(self.settings.get("mixed_port"), 7891, 1024, 65535),
+            acquire=self._work_try, release=self._work_done,
+            notify=lambda title, msg: self.notify(f"{title}：{msg}"),
+        )
 
         self.on_change: Callable[[], None] | None = None
         self.on_notify: Callable[[str, str], None] | None = None
@@ -168,6 +176,9 @@ class App:
         self._health_fail = 0
         self._purity_running = False
         self._speed_running = False
+        # 订阅兜底切走时置位：防止 use_subscription → update_subscription 失败
+        # 再兜底 → 又切回去的死循环
+        self._sub_fallback_busy = False
         self._probe_busy = False
         self._update_busy = False
         self._task_lock = threading.Lock()   # 检测类长任务的互斥
@@ -498,6 +509,174 @@ class App:
             "recommended": disguise.RECOMMENDED[:6],
         }
 
+    # ══════════ AI 档案：一个账号一个出口（1.4.0）══════════
+    def ai_state(self) -> dict[str, Any]:
+        """档案 + 出口画像 + 探针的合成视图。
+
+        面板每秒轮询一次 /api/state，所以这里必须便宜：3 秒内的结果直接复用。
+        真实开销在读 ai_accounts.json、ai_exitmap.json、ai_probe_cache.json 三个
+        文件上，而它们的更新周期是分钟级，每秒重读纯属浪费。
+        """
+        now = time.time()
+        cache = getattr(self, "_ai_state_cache", None)
+        if cache and now - cache[0] < 3.0:
+            return cache[1]
+        st = self.ai_sticky.state()
+        self._ai_state_cache = (now, st)
+        return st
+
+    def ai_apply(self, why: str = "") -> tuple[bool, str]:
+        """把档案/画像的改动落进内核配置并热载。
+
+        档案组和它的 listener 都是配置文件的一部分：只改 ai_accounts.json 不动
+        配置，界面上会多出一个「已锁定」的档案，而内核里根本没有它的组和端口，
+        用户在 claude 里配置的那个本地端口直接连不上。
+        没有订阅缓存时不去碰内核 —— 没有底稿硬写只会把现有配置写坏。
+        """
+        try:
+            cached = subscription.load_cache()
+        except Exception as e:  # noqa: BLE001
+            log.debug("读订阅缓存失败: %s", e)
+            cached = None
+        if not cached:
+            return False, "没有订阅缓存：先把订阅拉下来，再改档案"
+        try:
+            sub = subscription.normalize(cached)
+            path = configgen.write(self._build_cfg(sub))
+            if self.kernel.running():
+                self.api.reload(path)
+                self.refresh_now()
+        except Exception as e:  # noqa: BLE001
+            log.warning("应用 AI 档案失败: %s", e)
+            return False, f"{type(e).__name__}: {e}"
+        log.info("AI 档案已同步到配置%s：%d 个档案", f"（{why}）" if why else "",
+                 len(self.ai_sticky.profiles()))
+        return True, ""
+
+    def ai_profile_save(self, patch: dict[str, Any]) -> tuple[bool, str]:
+        """新建或局部更新档案，然后同步配置。
+
+        第二个返回值不是"失败"，而是"档案存了但配置没同步"的原因 —— 这种情况
+        仍然算保存成功，让用户能继续编辑，只是要告诉他内核里还没有这个组。
+        """
+        db = self.ai_sticky.db
+        patch = dict(patch or {})
+        pid = str(patch.get("id") or "").strip().lower()
+        if not pid:
+            # 没给 id 就按服务起名：openai、openai-2 …… 用户记不住随机串，
+            # 而 id 会变成组名（AI-openai）与端口名，必须是 slug。
+            raw = str(patch.get("service") or "custom").strip().lower()
+            base = re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-") or "custom"
+            pid, i = base, 2
+            while aiaccounts.get(db, pid) is not None:
+                pid = f"{base}-{i}"
+                i += 1
+        patch["id"] = pid
+        ok, err, prof = aiaccounts.upsert(db, patch)
+        if not ok:
+            return False, err
+        self.ai_sticky.reload()
+        if prof is not None and prof.get("locked_ip"):
+            # 锁着的时候新建：画像里该 IP 的节点就是它的合法池子
+            aiaccounts.refresh_pool(prof, self.ai_sticky.exitmap())
+            aiaccounts.save(db)
+        ok2, why = self.ai_apply(f"保存档案 {pid}")
+        return True, ("" if ok2 else f"档案已保存，但配置没同步：{why}")
+
+    def ai_profile_delete(self, pid: str) -> tuple[bool, str]:
+        ok, err = aiaccounts.remove(self.ai_sticky.db, pid)
+        if not ok:
+            return False, err
+        self.ai_sticky.reload()
+        ok2, why = self.ai_apply(f"删除档案 {pid}")
+        return True, ("" if ok2 else f"档案已删除，但配置没同步：{why}")
+
+    def ai_profile_lock(self, pid: str, ip: str = "") -> tuple[bool, str]:
+        """把档案钉死在一个出口 IP 上。不传 ip 就用当前实测出口。"""
+        prof = aiaccounts.get(self.ai_sticky.db, pid)
+        if not prof:
+            return False, "没有这个档案"
+        if not ip:
+            ip = self.ai_sticky.exit_ip()
+        if not ip:
+            # 画像里没有就用实测：锁 IP 是一锤定音的操作，不能靠猜
+            try:
+                ip = str((ai_exitmap.trace_exit(self.ai_sticky.port) or {}).get("ip") or "")
+            except Exception as e:  # noqa: BLE001
+                log.debug("实测出口失败: %s", e)
+                ip = ""
+        if not ip:
+            return False, "还不知道当前出口 IP：先重建一次出口画像，或手动填一个"
+        ok, err = aiaccounts.lock(prof, ip)
+        if not ok:
+            return False, err
+        aiaccounts.refresh_pool(prof, self.ai_sticky.exitmap())
+        aiaccounts.save(self.ai_sticky.db)
+        self.ai_sticky.reload()
+        ok2, why = self.ai_apply(f"锁定 {pid} → {ip}")
+        return True, ("" if ok2 else f"已锁定，但配置没同步：{why}")
+
+    def ai_profile_unlock(self, pid: str, reason: str = "") -> tuple[bool, str]:
+        prof = aiaccounts.get(self.ai_sticky.db, pid)
+        if not prof:
+            return False, "没有这个档案"
+        ok, err = aiaccounts.unlock(prof, reason or "用户手动解锁")
+        if not ok:
+            return False, err
+        aiaccounts.save(self.ai_sticky.db)
+        self.ai_sticky.reload()
+        ok2, why = self.ai_apply(f"解锁 {pid}")
+        return True, ("" if ok2 else f"已解锁，但配置没同步：{why}")
+
+    def ai_exitmap_build(self) -> dict[str, Any]:
+        """重建出口画像（后台）。会逐个节点切换，跑完切回原节点。"""
+        if self.ai_sticky.building:
+            return {"ok": False, "error": "画像正在重建，等它跑完"}
+        # group_all 是主组的**全部成员**，里面混着子组（♻️自动选择 / 🇸🇬狮城节点 …）。
+        # 子组也能被 select，但探针走的是子组当时的选择，会把多个组名映射到同一个 IP，
+        # 白白多花几轮还污染聚类。这里只留真节点 —— 与 app.py:1661 的过滤同一条规矩。
+        proxies = self.state.get("proxies") or {}
+        _groups = ("selector", "urltest", "fallback", "loadbalance", "relay",
+                   "direct", "reject", "compatible")
+        nodes = [str(n) for n in (self.state.get("group_all") or [])
+                 if str(n).strip()
+                 and str((proxies.get(n) or {}).get("type", "")).lower() not in _groups]
+        if not nodes:
+            return {"ok": False, "error": "还没有节点列表：先让内核起来并选中一个订阅"}
+        group = str(self.settings.get("main_group") or "节点选择")
+        self._spawn("ai-exitmap", lambda: self.ai_sticky.rebuild(nodes, group))
+        return {"ok": True, "queued": len(nodes), "group": group}
+
+    def ai_consist(self, pid: str = "") -> dict[str, Any]:
+        """环境自洽体检：时区 / 语言 / 字体 / 中转域名。不联网。"""
+        prof = aiaccounts.get(self.ai_sticky.db, pid) if pid else None
+        service = str((prof or {}).get("service") or "anthropic")
+        try:
+            fp = disguise.read_fingerprint()
+        except Exception as e:  # noqa: BLE001
+            log.debug("读系统指纹失败: %s", e)
+            fp = None
+        loc = str(self.ai_status().get("exit_cc") or "")
+        return aiconsist.check(service, loc, fp=fp)
+
+    def ai_consist_apply(self, action: str, pid: str = "") -> tuple[bool, str]:
+        loc = str(self.ai_status().get("exit_cc") or "")
+        return aiconsist.apply(action, loc)
+
+    def ai_view_set(self, view: str) -> tuple[bool, str]:
+        v = str(view or "").strip().lower()
+        if v not in ("simple", "pro"):
+            return False, "视图只能是 simple（简单）或 pro（专业）"
+        self.settings["ai_view"] = v
+        self.settings.save()
+        return True, ""
+
+    def ai_sticky_set(self, on: bool) -> tuple[bool, str]:
+        self.settings["ai_sticky"] = bool(on)
+        self.settings.save()
+        log.info("AI 出口守护已%s", "开启" if on else "关闭")
+        return True, ""
+
     def set_ai_node(self, name: str) -> tuple[bool, str]:
         name = (name or "").strip()
         if not name:
@@ -559,7 +738,7 @@ class App:
         if not cached:
             return False, "没有订阅缓存"
         sub = subscription.normalize(cached)
-        cfg = configgen.build(sub, self.settings, self._delay_map())
+        cfg = self._build_cfg(sub)
         path = configgen.write(cfg)
         if self.kernel.running():
             try:
@@ -667,7 +846,7 @@ class App:
         if not cached:
             return False, "没有订阅缓存，无法重建配置"
         sub = subscription.normalize(cached)
-        cfg = configgen.build(sub, self.settings, self._delay_map())
+        cfg = self._build_cfg(sub)
         path = configgen.write(cfg)
         if self.kernel.running():
             try:
@@ -1169,7 +1348,7 @@ class App:
             self._set(error="订阅缓存不可用")
             return False
         sub = subscription.normalize(cached)
-        cfg = configgen.build(sub, self.settings, self._delay_map())
+        cfg = self._build_cfg(sub)
         configgen.write(cfg)
         rules = list(cfg.get("rules") or [])
         main_group = _match_target(rules)
@@ -1195,12 +1374,16 @@ class App:
             return False
         self._set(busy="更新订阅")
         try:
-            raw = subscription.fetch(
+            # fetch_and_parse：UA 不对就自动换一个再试。市面机场一半按 UA 决定
+            # 回 YAML 还是回分享链接列表，写死一个 UA 等于随机挑一半机场不支持。
+            raw, parsed, used_ua = subscription.fetch_and_parse(
                 url,
                 self.settings.get("sub_ua", "clash.meta"),
                 _int(self.settings.get("mixed_port"), 7891, 1024, 65535),
             )
-            parsed = subscription.parse(raw)
+            if used_ua != (self.settings.get("sub_ua") or "clash.meta"):
+                log.info("这条订阅只认 UA %s，已用它拉取（设置里的 sub_ua 是 %s）",
+                         used_ua, self.settings.get("sub_ua"))
             new_hash = subscription.save_cache(raw, parsed)
             changed = new_hash != self.settings.get("sub_hash")
             self.settings["sub_hash"] = new_hash
@@ -1233,7 +1416,7 @@ class App:
 
             if write_config and changed and self.kernel.running():
                 sub = subscription.normalize(parsed)
-                cfg = configgen.build(sub, self.settings, self._delay_map())
+                cfg = self._build_cfg(sub)
                 path = configgen.write(cfg)
                 self.api.reload(path)
                 self._apply_saved_selection()
@@ -1249,7 +1432,50 @@ class App:
                 self.state["sub_error"] = str(e)[:300]
                 self.state["sub_last_try"] = time.time()
             self._set(busy="")
+            # 这条订阅挂了（0 字节 / 软拒绝 / 网页 / 到期），列表里还有别的就先顶上，
+            # 而不是让用户对着「所有节点全挂」自己一条条点。
+            return self._sub_fallback(str(e))
+
+    def _sub_fallback(self, reason: str) -> bool:
+        """当前订阅拉不动时，试列表里其它订阅（最多 2 条）。
+
+        为什么要有：2026-11 那次「55 个节点全挂」的真因是机场对账号做设备数
+        软拒绝 —— 订阅照样 200，只回一个「使用的设备过多」的假节点。软件当时
+        只写了 sub_error，用户完全不知道换个订阅就能好。
+        """
+        if self._sub_fallback_busy:
             return False
+        subs = self.subscriptions()
+        cur = _int(self.settings.get("sub_active"), 0)
+        others = [i for i in range(len(subs)) if i != cur][:2]
+        if not others:
+            return False
+        self._sub_fallback_busy = True
+        try:
+            for i in others:
+                log.warning("订阅「%s」不可用（%s），尝试用「%s」顶上",
+                            (subs[cur].get("name") if 0 <= cur < len(subs) else "当前"),
+                            reason[:100], subs[i].get("name"))
+                ok, _err = self.use_subscription(i, keep_node=True)
+                if ok:
+                    self.notify("订阅「%s」不可用，已自动切到「%s」"
+                                % (subs[cur].get("name") if 0 <= cur < len(subs) else "当前",
+                                   subs[i].get("name")))
+                    return True
+        finally:
+            self._sub_fallback_busy = False
+        return False
+
+    def _build_cfg(self, sub: dict) -> dict:
+        """统一的配置生成入口（带 AI 档案与出口画像）。
+
+        五个调用点原来各写一遍 configgen.build(...)。AI 档案接进来时漏掉一个就会
+        出现「界面里有档案、配置里没有它的组」—— 而 listener 指向不存在的组会让
+        内核整份 fatal，表现就是所有节点全挂。
+        """
+        return configgen.build(sub, self.settings, self._delay_map(),
+                               profiles=self.ai_sticky.profiles(),
+                               exitmap=self.ai_sticky.exitmap())
 
     # ══════════ 节点 / 模式 ══════════
     def select_node(self, name: str) -> bool:
@@ -1263,6 +1489,14 @@ class App:
             self._bg_auto = threading.Thread(target=self.auto_pick_best, daemon=True)
             self._bg_auto.start()
             return True
+        # 往 AI 档案组里切节点要先过粘性校验：锁的是哪个出口，就只能在这个
+        # 出口的节点之间换。主组不受影响（档案有自己的组和端口）。
+        allowed, why = self.ai_sticky.guard_select(name, group)
+        if not allowed:
+            self.notify(why)
+            return False
+        if why:
+            log.info("粘性提示：%s", why)
         try:
             self.api.select(group, name)
         except ApiError as e:
@@ -2180,6 +2414,7 @@ class App:
                 continue
             self._tick_ai(tick)
             self._tick_probe(tick)
+            self._tick_sticky(tick)
 
     def _tick_net(self, tick: int) -> None:
         """⓪ 网络换了（热点重连 / 切 WiFi / 换 SIM 卡）就重建内核。
@@ -2293,6 +2528,33 @@ class App:
                 log.warning("AI 通道自愈失败: %s", e)
         finally:
             # finally 保证探测抛异常也会放开锁，否则后面所有任务永久跳过
+            self._work_done()
+
+    def _tick_sticky(self, tick: int) -> None:
+        """AI 档案的出口漂移检测 + 服务探针。
+
+        周期由 ai_probe_interval 决定（默认 600s），这里每 20 秒问一次、由
+        AiSticky 自己判到没到点 —— 这样改了设置立刻生效，不用重启。
+        必须在 _work_try 保护下跑：trace 要走代理端口，而画像重建期间任何
+        请求打在"半切换"窗口上都会得出错误结论（上次 55 个节点全假失败）。
+        """
+        if self._stop.is_set() or not self.kernel.running():
+            return
+        if not self.settings.get("ai_sticky", True):
+            return
+        if not self.ai_sticky.profiles():
+            return
+        if not self._work_try():
+            return
+        try:
+            out = self.ai_sticky.tick()
+            if out.get("drifts"):
+                with self._lock:
+                    self.state["ai_drift"] = out["drifts"]
+                    self.state["ai_drift_at"] = int(time.time())
+        except Exception as e:  # noqa: BLE001
+            log.warning("AI 档案巡检失败: %s", e)
+        finally:
             self._work_done()
 
     def _tick_probe(self, tick: int) -> None:
@@ -2989,7 +3251,7 @@ class App:
                 self.settings.save()
                 return {"ok": False, "error": "没有订阅缓存，无法重写内核配置", "tun": old}
             sub = subscription.normalize(cached)
-            configgen.write(configgen.build(sub, self.settings, self._delay_map()))
+            configgen.write(self._build_cfg(sub))
             if want and not (BIN / "wintun.dll").is_file():
                 self.settings["tun"] = old
                 self.settings.save()

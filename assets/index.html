@@ -36,7 +36,7 @@
   --ok-soft:rgba(63,125,88,.10); --warn-soft:rgba(154,107,31,.10); --bad-soft:rgba(179,64,47,.10);
   --shadow:0 1px 2px rgba(31,30,29,.04), 0 8px 24px -18px rgba(31,30,29,.28);
   --r:12px;
-  --sans:"Styrene B",ui-sans-serif,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  --sans:ui-sans-serif,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Songti SC","STSong",serif;
   --mono:ui-monospace,"Cascadia Mono",Consolas,"SF Mono",monospace;
   color-scheme:light;
@@ -115,11 +115,11 @@ button,input,select,textarea{font:inherit;color:inherit}
 .state i.busy{background:var(--warn);animation:pulse 1.2s ease-in-out infinite}
 .state i.bad{background:var(--bad)}
 @keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
-.power{height:36px;border-radius:9px;border:1px solid var(--acc-line);background:var(--acc);color:var(--acc-ink);
-  font-size:13px;font-weight:600;cursor:pointer;transition:filter .14s,border-color .14s,color .14s,background .14s}
-.power:hover{filter:brightness(1.06)}
-.power.off{border-color:var(--line2);background:var(--surface);color:var(--ink2);font-weight:500}
-.power.off:hover{color:var(--ink);background:var(--surface2)}
+.power{height:34px;border-radius:9px;border:1px solid var(--line2);background:transparent;color:var(--ink2);
+  font-size:12.5px;font-weight:500;cursor:pointer;transition:filter .14s,border-color .14s,color .14s,background .14s}
+.power:hover{color:var(--bad);border-color:var(--bad-soft);background:var(--bad-soft)}
+.power.off{border-color:var(--acc-line);background:var(--acc);color:var(--acc-ink);font-weight:600}
+.power.off:hover{filter:brightness(1.06);color:var(--acc-ink);background:var(--acc);border-color:var(--acc-line)}
 
 .main{flex:1;min-width:0;padding:30px 36px 72px}
 .topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:22px}
@@ -307,7 +307,7 @@ textarea{width:100%;min-height:64px;padding:9px 10px;border-radius:8px;border:1p
 .gwrap{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .kv{display:grid;gap:10px}
 .kv .l{display:flex;align-items:baseline;gap:10px;font-size:13px}
-.kv .l .k{flex:0 0 58px;font-size:12px;color:var(--ink3)}
+.kv .l .k{flex:0 0 96px;font-size:12px;color:var(--ink3)}
 .kv .l .v{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* ───── 提示 ───── */
@@ -433,6 +433,96 @@ html[data-theme="dark"] .empty{color:var(--ink2)}
   html:not([data-theme="light"]) .ndbadge.skip{background:#8a857c}
   html:not([data-theme="light"]) .empty{color:var(--ink2)}
 }
+
+/* ───── 1.4.0 界面整理 ───── */
+/* .banner 自己写了 display:flex，会盖掉 hidden 属性：每页顶上一条空色块就是它 */
+.banner[hidden]{display:none}
+/* 字号整体上调一档：原来正文 13.5、说明 11.5，深色底上读起来吃力 */
+body{font-size:14px}
+.nav button{font-size:13.5px}
+.card > h2{font-size:14px}
+.card > h2 .hint{font-size:12px}
+.psub{font-size:13px}
+.tl,.ts{font-size:12px}
+.note{font-size:12.5px}
+.zlabel{font-size:12px;color:var(--ink2);margin-top:18px}
+.btn{height:32px;font-size:13px}
+.btn.sm{height:28px;font-size:12px}
+.sel,input.txt,textarea,.search input{font-size:13px}
+.gp{font-size:11.5px}
+.lrow .nm{font-size:13.5px}
+.row2 .t{font-size:13.5px}
+.row2 .t em,.togrow .k em,.subrow .m,.lfoot{font-size:12px}
+.togrow .k{font-size:13.5px}
+.prob b{font-size:14px}
+.prob span{font-size:12.5px}
+.prob i{font-size:12.5px}
+/* 侧栏底部的状态字和顶栏胶囊重复，只留顶栏那个 */
+.side-foot .state{display:none}
+/* 卡片说明：一句话放在标题下面，不再挤在标题右边 */
+.card > .sub{margin:-6px 0 14px;font-size:12.5px;line-height:1.7;color:var(--ink2);max-width:72em}
+.card > h2 .cnt{font-size:12px;font-weight:400;color:var(--ink3)}
+/* 两条独立的列：卡片高矮不一也不会留出大块空白 */
+.cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;margin-top:12px}
+.view > .cols2:first-child{margin-top:0}
+.colstack{display:grid;gap:12px;min-width:0;align-content:start}
+@media (max-width:1080px){.cols2{grid-template-columns:minmax(0,1fr)}}
+/* 一行输入框 + 按钮：按钮按内容宽，不再被拉成半张卡 */
+.inrow{display:flex;gap:8px;align-items:center;margin-top:8px}
+.inrow > .txt{flex:1;min-width:0}
+.inrow > .sel{flex:0 1 auto;min-width:0}
+/* 带文字的开关：看得出开的是什么 */
+.swl{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:400;color:var(--ink2);cursor:pointer;user-select:none}
+.swl:hover{color:var(--ink)}
+/* 次要动作收进「更多」 */
+details.more{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line2)}
+details.more > summary{cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink2);list-style:none;user-select:none}
+details.more > summary:hover{color:var(--ink)}
+details.more > summary::-webkit-details-marker{display:none}
+details.more > summary::before{content:"";width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+details.more[open] > summary::before{transform:rotate(45deg) translate(-1px,-1px)}
+details.more > .acts{margin-top:10px}
+/* 后台服务：一张卡里两项，各自一块 */
+.svc + .svc{margin-top:16px;padding-top:4px;border-top:1px solid var(--line)}
+.svc .togrow{border-top:0;padding:10px 0 8px}
+.svc .note{margin-top:8px}
+/* 顶栏系统代理：它是一个状态开关，不是主按钮 */
+.sysp{display:inline-flex;align-items:center;gap:9px;height:29px;padding:0 5px 0 12px;border-radius:999px;
+  border:1px solid var(--line2);background:var(--surface);color:var(--ink2);font-size:12.5px;cursor:pointer;white-space:nowrap}
+.sysp:hover{background:var(--surface2);color:var(--ink)}
+.sysp .tg{position:relative;width:30px;height:18px;border-radius:999px;background:var(--surface3);transition:background .16s}
+.sysp .tg::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:var(--surface);
+  box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .18s}
+.sysp.on{color:var(--ink)}
+.sysp.on .tg{background:var(--ok)}
+.sysp.on .tg::after{transform:translateX(12px)}
+.sysp.hold .tg{background:var(--warn)}
+/* 国家代码徽标：Windows 不画国旗 emoji，原来显示成「us美国03」 */
+.cc{display:inline-grid;place-items:center;min-width:26px;height:18px;padding:0 4px;border-radius:5px;
+  border:1px solid var(--line2);font:600 10px/1 var(--mono);color:var(--ink2);letter-spacing:.03em}
+.lrow.cur .cc{border-color:var(--acc-line);color:var(--acc)}
+.lrow .ix.now{color:var(--acc);font-weight:600;font-size:11px}
+.lhead,.lrow{grid-template-columns:36px 30px minmax(0,1fr) 64px 68px}
+/* 节点列表不再自带滚动条（原来滚轮停在列表上就滚不动整页）：默认只列前 12 个，要看全部点展开 */
+.lbody{max-height:none;overflow:visible;min-height:0;margin:0;padding:0}
+.lmore{display:block;width:100%;margin-top:6px;height:32px;border:1px dashed var(--line2);border-radius:8px;background:transparent;
+  color:var(--ink2);font-size:12.5px;cursor:pointer}
+.lmore:hover{background:var(--surface2);color:var(--ink)}
+/* 直连白名单：一个域名一颗胶囊 */
+.dchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.dchip{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 4px 0 11px;border-radius:999px;
+  border:1px solid var(--line2);background:var(--surface2);font:12.5px/1 var(--mono);color:var(--ink)}
+.dchip button{width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:var(--ink3);cursor:pointer;font-size:14px;line-height:1}
+.dchip button:hover{background:var(--bad-soft);color:var(--bad)}
+.dempty{font-size:12.5px;color:var(--ink3)}
+/* 窄窗口侧栏收成 64px 时，「断开连接」别折成两行 */
+@media (max-width:860px){.power{font-size:11px;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:clip}}
+/* AI 档案：简单视图两列卡片 */
+.ascards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:4px}
+.ascards > div{margin-top:0 !important;background:var(--surface2)}
+/* 分段切换（简单 / 专业） */
+.chips.seg{margin:0;gap:0;border:1px solid var(--line2);border-radius:999px;padding:2px}
+.chips.seg .chip{border:0;height:22px}
 </style>
 </head>
 <body>
@@ -449,27 +539,27 @@ html[data-theme="dark"] .empty{color:var(--ink2)}
     </div>
 
     <nav class="nav" id="nav">
-      <button data-view="home" class="on" title="概览：现在通不通">
+      <button data-view="home" class="on" title="概览：现在通不通（Alt+1）">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 8h6V4h-6z"/></svg>
         <span class="lbl">概览</span>
       </button>
-      <button data-view="fix" title="修复：为什么不通">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3.4l2.1-5.6 3.6 11.2 2.1-5.6H21"/></svg>
-        <span class="lbl">修复</span><span class="n" id="navFix"></span>
-      </button>
-      <button data-view="speed" title="加速：出口与节点">
+      <button data-view="speed" title="节点：选节点、测速、订阅（Alt+2）">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.5 13.5H11l-1 8.5L19.5 10H13z"/></svg>
-        <span class="lbl">加速</span><span class="n" id="navNodes"></span>
+        <span class="lbl">节点</span><span class="n" id="navNodes"></span>
       </button>
-      <button data-view="ai" title="AI：编程工具的代理与出口">
+      <button data-view="rules" title="分流：哪些网站走哪个出口（Alt+3）">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h5l4-6h7M13 18h7M9 12l4 6"/><path d="M17 3l3 3-3 3M17 15l3 3-3 3"/></svg>
+        <span class="lbl">分流</span>
+      </button>
+      <button data-view="ai" title="AI：账号出口与编程工具（Alt+4）">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.6"/></svg>
         <span class="lbl">AI</span><span class="n" id="navAi"></span>
       </button>
-      <button data-view="tools" title="工具：校园网 / GitHub / 解析 / OCR">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6.5V3M15 6.5V3M6.5 6.5h11v5a5.5 5.5 0 01-11 0z"/><path d="M12 17v4"/></svg>
-        <span class="lbl">工具</span>
+      <button data-view="fix" title="修复：为什么不通（Alt+5）">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3.4l2.1-5.6 3.6 11.2 2.1-5.6H21"/></svg>
+        <span class="lbl">修复</span><span class="n" id="navFix"></span>
       </button>
-      <button data-view="settings" title="设置：订阅 / 维护 / 更新">
+      <button data-view="settings" title="设置：运行方式、后台服务、更新（Alt+6）">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.1"/><circle cx="10" cy="17" r="2.1"/></svg>
         <span class="lbl">设置</span>
       </button>
@@ -494,7 +584,7 @@ html[data-theme="dark"] .empty{color:var(--ink2)}
       </div>
       <div class="topright">
         <span class="pill" id="stat"><i></i><span id="statText">读取中…</span></span>
-        <button class="btn" id="btnSysProxy">系统代理</button>
+        <button class="sysp" id="btnSysProxy" title="让浏览器等程序走本机代理">系统代理</button>
       </div>
     </div>
 
@@ -526,106 +616,46 @@ html[data-theme="dark"] .empty{color:var(--ink2)}
       </div>
 
       <section class="card probs-card">
-        <h2>我遇到的问题<span class="hint">点一下，直接跳到能解决它的那一页</span></h2>
+        <h2>遇到问题了？<span class="hint">点一下，直接带你去解决</span></h2>
         <div class="probs">
           <button class="prob" data-act="go-offline">
             <b>上不了网，什么都打不开</b>
-            <span>先跑一遍体检：内核在不在、系统代理指没指对、解析有没有被投毒</span>
-            <i>开始体检</i>
+            <span>自动体检：程序在不在跑、系统代理设没设对、域名解析有没有被污染</span>
+            <i>开始体检 →</i>
           </button>
           <button class="prob" data-act="go-site">
             <b>只有某个网站 / 软件不通</b>
-            <span>填一个域名，看三台 DNS 各自的答案、逐跳和 TLS 到底断在哪一环</span>
-            <i>查这个网站</i>
+            <span>填一个网址，查它到底卡在解析、线路还是加密握手</span>
+            <i>查这个网站 →</i>
           </button>
           <button class="prob" data-act="go-slow">
             <b>能上，但慢、卡、老是掉</b>
-            <span>测一遍全部节点延迟挑最快的，或者给某个软件单独换出口</span>
-            <i>测速挑节点</i>
+            <span>把全部节点测一遍速度，挑最快的换上</span>
+            <i>测速挑节点 →</i>
           </button>
         </div>
       </section>
 
       <div class="grid">
-      <section class="card c12">
-        <h2>快速操作</h2>
+      <section class="card c8">
+        <h2>运行详情</h2>
+        <div class="kv" id="homeInfo"></div>
+      </section>
+      <section class="card c4">
+        <h2>常用操作</h2>
         <div class="acts">
           <button class="btn" id="btnTest">测速全部节点</button>
-          <button class="btn" id="btnBest">选最优节点</button>
+          <button class="btn" id="btnBest">换到最快节点</button>
           <button class="btn" id="btnRestart">重启内核</button>
-          <button class="btn" id="btnCloseAll">断开全部连接</button>
+          <button class="btn" id="btnCloseAll">断开现有连接</button>
         </div>
         <div class="pbar" id="progHome" hidden><i></i><b>0%</b></div>
         <div class="note" id="homeNote"></div>
       </section>
-      <section class="card c12">
-        <h2>运行状态</h2>
-        <div class="kv" id="homeInfo"></div>
-      </section>
       </div>
     </section>
 
-    <!-- 修复：结论在前，清单在后 -->
-    <section class="view" id="view-fix">
-      <div class="stack">
-        <section class="card">
-          <h2>诊断内核<span class="hint" id="dgHint">先出结论，再谈修：每条结论都挂着事件证据</span></h2>
-          <div class="gwrap" id="dgPills"><span class="gp">还没查过</span></div>
-          <div class="acts" style="margin-top:12px">
-            <button class="btn primary" data-act="dg-check">一键体检</button>
-            <button class="btn" data-act="dg-deep" title="多探几轮：DNS 分路、逐跳、TLS 都看">深度诊断</button>
-            <button class="btn" data-act="dg-events">最近事件</button>
-      <button class="btn" data-act="dg-export" title="把结论、证据、事件与详细视图打成一个 zip，拿去别的机器复盘">导出诊断包</button>
-            <button class="btn" data-act="dg-clock" title="证书报错时先看这里：本机时间与服务器差多少秒">对一下时间</button>
-            <button class="btn" data-act="dg-etw" title="抓 10 秒 DNS / TCPIP 事件（需要管理员）">抓 10 秒事件</button>
-            <button class="btn" data-act="dg-net" title="看现在走哪张网卡、v4/v6 有没有地址（多网卡、只剩 IPv6 时先看这里）">看出口</button>
-            <button class="btn" data-act="dg-egress" title="看外面把本机当哪个国家（Google / Gemini / Antigravity 打不开时先看这里）">看对外身份</button>
-            <button class="btn" data-act="dg-conn" title="连不上时先分清：对方拒绝（端口没起）还是包被中间丢掉（出网被断）">丢包还是拒绝</button>
-            <button class="btn" data-act="dg-hosts" title="hosts 里被写死到黑洞地址的域名：DNS 全绿但连接必然失败">查 hosts</button>
-          </div>
-          <div class="zlabel">只有一个网站不通？填主机名，看它的 DNS 分路和逐跳</div>
-          <div class="cprow">
-            <input class="txt" id="dgHost" placeholder="要查的主机名，例如 www.okx.com" spellcheck="false" autocomplete="off">
-            <button class="btn" data-act="dg-detail">DNS + 逐跳</button>
-          </div>
-          <div class="zlabel">或者贴一段报错原文，让结论对着它取证</div>
-          <div style="margin-top:10px">
-            <textarea class="txt" id="dgText" rows="2" placeholder="或者贴一段报错：Cannot connect to host www.okx.com:443 ssl:default [None]" spellcheck="false"></textarea>
-          </div>
-          <div class="acts" style="margin-top:10px">
-            <button class="btn" data-act="dg-paste">诊断这段话</button>
-            <span class="hint">诊断只读。要动手点结果里的按钮：改系统代理这类还会再问你一次，需要管理员的会给你一个「弹 UAC」的按钮。</span>
-          </div>
-          <div id="dgList" class="ndlist"></div>
-          <div class="note" id="dgNote"></div>
-        </section>
-
-      <section class="card">
-        <h2>直连白名单<span class="hint">某些站点被分流到海外节点才出问题：加到这里，它永远直连</span></h2>
-        <div class="zlabel">为什么不用手改 config.yaml：订阅更新、改模块、升级都会把配置重建一遍，手写的规则就没了</div>
-        <div class="cprow">
-          <input class="txt" id="dctHost" placeholder="example.com（要域名，不要整条网址）" spellcheck="false" autocomplete="off">
-          <button class="btn primary" data-act="dct-add">设为直连</button>
-        </div>
-        <div id="dctList" class="ndlist"></div>
-        <div class="note" id="dctNote"></div>
-      </section>
-
-      <section class="card">
-        <h2>断网急救<span class="hint" id="ndHint">13 项逐项检查：网卡 / 网关 / 解析 / 代理端口 / 内核</span></h2>
-        <div class="gwrap" id="ndPills"></div>
-        <div class="acts" style="margin-top:12px">
-          <button class="btn" data-act="nd-run" title="重新跑 13 项逐项检查（比上面的诊断内核更细，但只报通不通，不给原因）">重新逐项检查</button>
-          <button class="btn" data-act="nd-repair" title="清 DNS 缓存 → 还原系统代理 → 拉起本地解析 → 重启内核">一键急救</button>
-          <button class="btn" data-act="nd-copy">复制报告</button>
-        </div>
-        <div id="ndList" class="ndlist"></div>
-        <div class="note" id="ndNote"></div>
-      </section>
-      </div>
-    </section>
-
-    <!-- 加速：先看节点列表（整行），再看场景模块（整行） -->
+    <!-- 节点：列表在上，订阅与节点质量在下 -->
     <section class="view" id="view-speed">
       <div class="grid">
       <section class="card c12">
@@ -633,23 +663,73 @@ html[data-theme="dark"] .empty{color:var(--ink2)}
         <div class="toolbar">
           <div class="search">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
-            <input id="q" placeholder="搜索节点或地区" autocomplete="off" spellcheck="false">
+            <input id="q" placeholder="搜索节点或地区（按 / 快速聚焦）" autocomplete="off" spellcheck="false">
           </div>
           <select class="sel" id="sortSel" title="排序方式">
             <option value="delay">按延迟</option>
             <option value="name">按名称</option>
             <option value="purity">按纯净度</option>
           </select>
-          <button class="btn" id="btnTest2">测速</button>
+          <button class="btn primary" id="btnTest2">测速</button>
         </div>
         <div class="chips" id="chips"></div>
         <div class="pbar" id="prog" hidden><i id="progBar"></i><b>0%</b></div>
-        <div class="lhead"><span class="r">#</span><span></span><span>节点</span><span class="r">纯净</span><span class="r">延迟</span></div>
+        <div class="lhead"><span class="r">#</span><span></span><span>节点（点一下就切换）</span><span class="r">纯净</span><span class="r">延迟</span></div>
         <div class="lbody" id="nlist"></div>
         <div class="lfoot" id="nfoot"></div>
       </section>
+      </div>
+      <div class="cols2">
+        <section class="card">
+          <h2>订阅 <span class="cnt" id="subCount"></span><span class="hint" id="subHint"></span></h2>
+          <div class="sumgrid">
+            <div class="sumcell"><div class="k">当前订阅</div><div class="v" id="sumName">—</div></div>
+            <div class="sumcell"><div class="k">剩余流量</div><div class="v num" id="sumLeft">—</div></div>
+            <div class="sumcell"><div class="k">节点</div><div class="v num" id="sumNodes">—</div></div>
+          </div>
+          <div class="rows" id="subs"></div>
+          <div class="addbar">
+            <input class="txt" id="subUrl" placeholder="粘贴订阅链接 https://…" autocomplete="off" spellcheck="false">
+            <button class="btn primary" id="subAdd">添加</button>
+          </div>
+          <div class="acts" style="margin-top:10px">
+            <button class="btn sm" id="subRefresh">立即更新订阅</button>
+            <select class="sel" id="subMode" title="有多条订阅时怎么用">
+              <option value="single">只用选中的一条</option>
+              <option value="merge">合并所有订阅</option>
+            </select>
+          </div>
+          <div class="note" id="subNote"></div>
+        </section>
+        <section class="card">
+          <h2>节点质量</h2>
+          <p class="sub">延迟只说明「近不近」。纯净度看出口 IP 干不干净（影响 AI、流媒体会不会被拦），带宽看实际能跑多快。</p>
+          <div class="acts">
+            <button class="btn" id="btnPurity">测当前节点纯净度</button>
+            <button class="btn" id="btnPurityAll">测全部纯净度</button>
+            <button class="btn" id="btnSpeed">测带宽</button>
+          </div>
+          <div class="pbar" id="progPurity" hidden><i></i><b>0%</b></div>
+          <div class="pbar" id="progSpeed" hidden><i></i><b>0%</b></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 分流：模块 + 直连白名单，都是「哪个网站走哪」 -->
+    <section class="view" id="view-rules">
+      <div class="grid">
       <section class="card c12">
-        <h2>场景 / 模块<span class="hint">每个场景一个独立出口，可自由增删</span></h2>
+        <h2>直连白名单<span class="hint">订阅更新、升级都不会丢</span></h2>
+        <p class="sub">某个网站被分到海外节点反而打不开、或者变慢：把它加进来，以后永远直连。</p>
+        <div class="inrow">
+          <input class="txt" id="dctHost" placeholder="example.com（只填域名）" spellcheck="false" autocomplete="off">
+          <button class="btn primary" data-act="dct-add">设为直连</button>
+        </div>
+        <div id="dctList" class="ndlist"></div>
+        <div class="note" id="dctNote"></div>
+      </section>
+      <section class="card c12">
+        <h2>场景 / 模块<span class="hint">每个场景可以单独选出口，开关即生效</span></h2>
         <div id="modWarn"></div>
         <div class="rows" id="scenes"></div>
         <div class="acts" style="margin-top:12px">
@@ -658,173 +738,215 @@ html[data-theme="dark"] .empty{color:var(--ink2)}
           <button class="btn" data-act="mod-export">导出</button>
           <button class="btn" data-act="mod-reset">恢复内置</button>
         </div>
-        <div class="note" id="modNote">模块就是 data/modules/*.json：一组域名 + 一个策略组。改完立即重建配置并热加载，不用重启程序。</div>
+        <div class="note" id="modNote">改完立即生效，不用重启程序。</div>
       </section>
       </div>
     </section>
 
-    <!-- 工具：一件工具一张卡，两列排开 -->
-    <section class="view" id="view-tools">
-      <div class="grid">
-      <section class="card c6">
-        <h2>校园网<span class="hint" id="cpHint">掉线自动重登，不用每次手动开认证页</span></h2>
-        <div class="gwrap" id="cpPills"></div>
-        <div class="row2" style="margin-top:12px">
-          <select class="sel" id="cpProvider" title="认证方式"></select>
-          <button class="btn" data-act="cp-detect">认一下门户</button>
-          <button class="btn" data-act="cp-login">立即登录</button>
-          <label class="sw" title="掉线后自动用上面的账号重登"><input type="checkbox" id="cpOn"><i></i></label>
-        </div>
-        <div class="cprow">
-          <input class="txt" id="cpUser" placeholder="学号 / 账号" autocomplete="username" spellcheck="false">
-          <input class="txt" id="cpPass" type="password" placeholder="密码（留空 = 不改）" autocomplete="current-password">
-        </div>
-        <div class="cprow">
-          <input class="txt" id="cpPortal" placeholder="认证页地址（留空自动识别）" spellcheck="false">
-          <input class="txt" id="cpTemplate" placeholder="自定义登录模板（可选）" spellcheck="false">
-        </div>
-        <div class="acts" style="margin-top:10px">
-          <button class="btn" data-act="cp-save">保存</button>
-          <span class="hint">认不出门户时：在浏览器打开一次认证页，复制地址填到「认证页地址」；要验证码的门户只能手动登录一次。</span>
-        </div>
-        <div class="note" id="cpNote"></div>
-      </section>
-      <section class="card c6">
-        <h2>本机解析<span class="hint" id="dnsHint"></span></h2>
-        <div class="gwrap" id="dnsPills"></div>
-        <div class="acts" style="margin-top:12px">
-          <button class="btn" data-dns-probe>测一次解析</button>
-          <label class="sw" title="本地 DNS 兜底：127.0.0.1:53"><input type="checkbox" id="dnsOn"><i></i></label>
-        </div>
-        <div class="note" id="dnsNote"></div>
-      </section>
-      <section class="card c6">
-        <h2>GitHub<span class="hint" id="ghHint"></span></h2>
-        <div class="gwrap" id="ghPills"></div>
-        <div class="acts" style="margin-top:12px">
-          <button class="btn" data-gh-check>自检五条链路</button>
-          <button class="btn" data-git-proxy>对齐 git 代理</button>
-        </div>
-        <div class="note" id="ghNote"></div>
-      </section>
-      <section class="card c6">
-        <h2>OCR 桥<span class="hint" id="ocrHint"></span></h2>
-        <div class="gwrap" id="ocrPills"></div>
-        <div class="acts" style="margin-top:12px">
-          <button class="btn" data-act="ocr-restart">重启桥</button>
-          <label class="sw" title="托盘内守护：端口没人听就拉起来"><input type="checkbox" id="ocrOn"><i></i></label>
-        </div>
-        <div class="note" id="ocrNote">图片先送到 127.0.0.1:8791 换成文字再转发给模型。它和代理无关：阿里云域名在规则里直连。</div>
-      </section>
-      </div>
-    </section>
-
-    <!-- 设置：开关 / 订阅 / 更新 / 日志 -->
+    <!-- AI：账号出口锁定为主，工具代理与独立通道为辅 -->
     <section class="view" id="view-ai">
       <div class="grid">
         <section class="card c12">
-          <h2>AI 编程工具<span class="hint">Claude Code / Codex / Gemini CLI 的流量到底有没有走代理</span></h2>
+          <h2>AI 账号 · 出口锁定<span class="hint"><span class="chips seg" id="asTabs"></span></span></h2>
+          <p class="sub">一个 AI 账号钉住一个出口 IP：之后换节点只在「同一个出口 IP」的节点之间换，平台那边看到的你一直是同一个地方。</p>
+          <div id="asBody"></div>
+        </section>
+      </div>
+      <div class="cols2">
+        <section class="card">
+          <h2>AI 编程工具走代理<span class="hint">Claude Code / Codex / Gemini CLI</span></h2>
+          <p class="sub">命令行工具不看系统代理。这里查它们的流量到底有没有走本机代理，一键帮你设好。</p>
           <div class="gwrap" id="aePills"></div>
           <div id="aeBody"></div>
           <div class="acts" style="margin-top:12px">
-            <button class="btn" data-act="ae-probe">测一条链路</button>
             <button class="btn primary" data-act="ae-apply">让它们走本机代理</button>
-            <button class="btn" data-act="ae-clear">还原环境变量</button>
+            <button class="btn" data-act="ae-probe">测一条链路</button>
+            <button class="btn" data-act="ae-clear">还原</button>
           </div>
           <div class="note" id="aeNote"></div>
         </section>
-        <section class="card c6">
-          <h2>AI 通道<span class="hint"><label class="sw" title="Claude Code / Codex 走独立出口"><input type="checkbox" id="aiOn"><i></i></label></span></h2>
+        <section class="card">
+          <h2>AI 独立通道<span class="hint"><label class="swl" title="AI 域名单独走一个节点"><span class="sw"><input type="checkbox" id="aiOn"><i></i></span>启用</label></span></h2>
+          <p class="sub">打开后，AI 网站固定走下面选的节点，你切换主节点时它不跟着变。</p>
           <div id="aiBody"></div>
-        </section>
-        <section class="card c6">
-          <h2>AI 接口<span class="hint">让本机的 AI 客户端直接操作这个程序</span></h2>
-          <div class="gwrap" id="apiPills"></div>
-          <div id="apiBody"></div>
-          <div class="acts" style="margin-top:12px">
-            <label class="sw" title="关闭后所有 /ai/v1 调用都返回 401"><input type="checkbox" id="apiOn"><i></i></label>
-            <select class="sel" id="apiLevel" title="AI 最多能做到哪一步">
-              <option value="read">只读</option>
-              <option value="write">可改配置</option>
-              <option value="full">完全控制</option>
-            </select>
-            <button class="btn" data-act="api-copy">复制 token</button>
-            <button class="btn" data-act="api-regen">重置 token</button>
-          </div>
-          <div class="note" id="apiNote"></div>
         </section>
       </div>
     </section>
+
+    <!-- 修复：先找原因，不行再急救 -->
+    <section class="view" id="view-fix">
+      <div class="stack">
+        <section class="card">
+          <h2>找原因：一键体检<span class="hint" id="dgHint"></span></h2>
+          <p class="sub">只读检查，不会改你的任何设置。查出问题时，结果里会给修复按钮；需要管理员权限的会先问你。</p>
+          <div class="gwrap" id="dgPills"><span class="gp">还没查过</span></div>
+          <div class="acts" style="margin-top:12px">
+            <button class="btn primary" data-act="dg-check">一键体检</button>
+            <button class="btn" data-act="dg-deep" title="多探几轮：DNS 分路、逐跳、TLS 都看，慢一些">深度诊断</button>
+          </div>
+          <div class="zlabel">只有一个网站不通？</div>
+          <div class="inrow">
+            <input class="txt" id="dgHost" placeholder="填网站地址，例如 www.okx.com" spellcheck="false" autocomplete="off">
+            <button class="btn" data-act="dg-detail">查这个网站</button>
+          </div>
+          <div class="zlabel">手上有报错信息？贴进来，按它找原因</div>
+          <div style="margin-top:8px">
+            <textarea class="txt" id="dgText" rows="2" placeholder="例如：Cannot connect to host www.okx.com:443 ssl:default [None]" spellcheck="false"></textarea>
+          </div>
+          <div class="acts" style="margin-top:8px">
+            <button class="btn" data-act="dg-paste">分析这段报错</button>
+          </div>
+          <details class="more">
+            <summary>更多检查</summary>
+            <div class="acts">
+              <button class="btn sm" data-act="dg-events">最近事件</button>
+              <button class="btn sm" data-act="dg-egress" title="外面把本机当哪个国家（Google / Gemini 打不开时先看这里）">对外身份</button>
+              <button class="btn sm" data-act="dg-net" title="现在走哪张网卡、v4/v6 有没有地址">看网卡出口</button>
+              <button class="btn sm" data-act="dg-conn" title="对方拒绝还是中途被丢包">丢包还是拒绝</button>
+              <button class="btn sm" data-act="dg-clock" title="证书报错时先看：本机时间和服务器差多少">对一下时间</button>
+              <button class="btn sm" data-act="dg-hosts" title="hosts 里被写死到黑洞地址的域名">查 hosts</button>
+              <button class="btn sm" id="btnScan" title="其他代理软件是不是抢了系统设置">扫描代理冲突</button>
+              <button class="btn sm" data-act="dg-etw" title="抓 10 秒 DNS / TCPIP 事件（需要管理员）">抓 10 秒事件</button>
+              <button class="btn sm" data-act="dg-export" title="打成一个 zip，拿去别的机器复盘">导出诊断包</button>
+            </div>
+            <div class="note" id="ngNote" hidden></div>
+          </details>
+          <div id="dgList" class="ndlist"></div>
+          <div class="note" id="dgNote"></div>
+        </section>
+
+        <section class="card">
+          <h2>直接修：断网急救<span class="hint" id="ndHint"></span></h2>
+          <p class="sub">没时间查原因、只想先把网弄通：依次清 DNS 缓存 → 还原系统代理 → 拉起本地解析 → 重启内核。</p>
+          <div class="gwrap" id="ndPills"></div>
+          <div class="acts" style="margin-top:12px">
+            <button class="btn primary" data-act="nd-repair">一键急救</button>
+            <button class="btn" data-act="nd-run" title="逐项检查网卡 / 网关 / 解析 / 代理端口 / 内核，只报通不通">逐项检查</button>
+            <button class="btn" data-act="nd-copy">复制报告</button>
+          </div>
+          <div id="ndList" class="ndlist"></div>
+          <div class="note" id="ndNote"></div>
+        </section>
+
+        <section class="card">
+          <h2>GitHub 连通<span class="hint" id="ghHint"></span></h2>
+          <div class="gwrap" id="ghPills"></div>
+          <div class="acts" style="margin-top:12px">
+            <button class="btn" data-gh-check>检查 GitHub 五条链路</button>
+            <button class="btn" data-git-proxy>让 git 走本机代理</button>
+          </div>
+          <div class="note" id="ghNote"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 设置：两列独立堆叠，高度不一也不留空洞 -->
     <section class="view" id="view-settings">
-      <div class="grid">
-      <section class="card c6">
+      <div class="cols2">
+      <div class="colstack">
+      <section class="card">
         <h2>运行</h2>
-        <div class="togrow"><div class="k">运行模式<em>规则分流 / 全局 / 直连</em></div>
+        <div class="togrow"><div class="k">运行模式<em>规则：按场景分流 · 全局：全走代理 · 直连：全不走</em></div>
           <select class="sel" id="modeSel" style="width:110px">
             <option value="rule">规则</option><option value="global">全局</option><option value="direct">直连</option>
           </select>
         </div>
         <div class="togrow"><div class="k">开机自启<em>登录后自动在托盘运行</em></div><label class="sw"><input type="checkbox" id="autoStart"><i></i></label></div>
         <div class="togrow"><div class="k">TUN 模式<em>接管全部流量，需要管理员</em></div><label class="sw"><input type="checkbox" id="tunOn"><i></i></label></div>
-        <div class="togrow"><div class="k">自动优选<em>定时挑延迟最低的节点</em></div><label class="sw"><input type="checkbox" id="autoBest"><i></i></label></div>
+        <div class="togrow"><div class="k">自动优选<em>定时换到延迟最低的节点</em></div><label class="sw"><input type="checkbox" id="autoBest"><i></i></label></div>
         <div class="togrow"><div class="k">故障自愈<em>节点不可用或断网时自动恢复</em></div><label class="sw"><input type="checkbox" id="healOn"><i></i></label></div>
       </section>
-      <section class="card c6">
-        <h2>订阅列表<span class="hint" id="subCount"></span></h2>
-        <div class="rows" id="subs"></div>
-        <div class="addbar">
-          <input class="txt" id="subUrl" placeholder="粘贴订阅链接 https://…" autocomplete="off" spellcheck="false">
-          <button class="btn primary" id="subAdd">添加</button>
+
+      <section class="card">
+        <h2>后台服务</h2>
+        <div class="svc">
+          <div class="togrow"><div class="k">本机解析<em>给命令行工具一个 127.0.0.1:53 解析器 <span id="dnsHint"></span></em></div><label class="sw"><input type="checkbox" id="dnsOn"><i></i></label></div>
+          <div class="gwrap" id="dnsPills"></div>
+          <div class="acts" style="margin-top:8px"><button class="btn sm" data-dns-probe>测一次解析</button></div>
+          <div class="note" id="dnsNote"></div>
+        </div>
+        <div class="svc">
+          <div class="togrow"><div class="k">OCR 桥<em>把图片转成文字再交给 AI 模型 <span id="ocrHint"></span></em></div><label class="sw"><input type="checkbox" id="ocrOn"><i></i></label></div>
+          <div class="gwrap" id="ocrPills"></div>
+          <div class="acts" style="margin-top:8px"><button class="btn sm" data-act="ocr-restart">重启桥</button></div>
+          <div class="note" id="ocrNote"></div>
         </div>
       </section>
-      <section class="card c6">
-        <h2>维护</h2>
-        <div class="acts">
-          <button class="btn" id="btnPurity">纯净度 · 当前节点</button>
-          <button class="btn" id="btnPurityAll">纯净度 · 全部</button>
-          <button class="btn" id="btnSpeed">带宽测速</button>
-          <button class="btn" id="btnScan">扫描代理冲突</button>
-          <button class="btn" id="btnLog">刷新日志</button>
+
+      <section class="card">
+        <h2>校园网自动登录<span class="hint" id="cpHint"></span></h2>
+        <div class="gwrap" id="cpPills"></div>
+        <div class="inrow" style="margin-top:12px">
+          <select class="sel" id="cpProvider" title="认证方式"></select>
+          <button class="btn" data-act="cp-detect">识别门户</button>
+          <button class="btn" data-act="cp-login">立即登录</button>
+        </div>
+        <div class="cprow">
+          <input class="txt" id="cpUser" placeholder="学号 / 账号" autocomplete="username" spellcheck="false">
+          <input class="txt" id="cpPass" type="password" placeholder="密码（留空 = 不改）" autocomplete="current-password">
+        </div>
+        <details class="more">
+          <summary>识别不出门户时</summary>
+          <div class="cprow">
+            <input class="txt" id="cpPortal" placeholder="认证页地址（留空自动识别）" spellcheck="false">
+            <input class="txt" id="cpTemplate" placeholder="自定义登录模板（可选）" spellcheck="false">
+          </div>
+          <div class="note">在浏览器打开一次认证页，把地址复制到「认证页地址」。要验证码的门户只能手动登录。</div>
+        </details>
+        <div class="acts" style="margin-top:12px;align-items:center">
+          <button class="btn primary" data-act="cp-save">保存</button>
+          <label class="swl"><span class="sw"><input type="checkbox" id="cpOn"><i></i></span>掉线自动重登</label>
+        </div>
+        <div class="note" id="cpNote"></div>
+      </section>
+      </div>
+
+      <div class="colstack">
+      <section class="card">
+        <h2>更新<span class="hint" id="updHint"></span></h2>
+        <div class="note" id="upd" style="margin-top:0"></div>
+        <div class="pbar" id="progUpd" hidden><i></i><b>0%</b></div>
+        <div class="acts" style="margin-top:12px">
+          <button class="btn" id="btnUpdate">检查更新</button>
           <button class="btn danger" id="btnQuit">退出程序</button>
         </div>
-        <div class="pbar" id="progPurity" hidden><i></i><b>0%</b></div>
-        <div class="pbar" id="progSpeed" hidden><i></i><b>0%</b></div>
-        <div class="note" id="ngNote" hidden></div>
       </section>
-      <section class="card c6">
-        <h2>流量概览<span class="hint" id="subHint"></span></h2>
-        <div class="sumgrid">
-          <div class="sumcell"><div class="k">当前订阅</div><div class="v" id="sumName">—</div></div>
-          <div class="sumcell"><div class="k">剩余流量</div><div class="v num" id="sumLeft">—</div></div>
-          <div class="sumcell"><div class="k">节点</div><div class="v num" id="sumNodes">—</div></div>
-        </div>
-        <div class="acts">
-          <button class="btn" id="subRefresh">立即更新</button>
-          <select class="sel" id="subMode" title="多条订阅的生效方式">
-            <option value="single">单条生效</option>
-            <option value="merge">合并所有</option>
-          </select>
-        </div>
-        <div class="note" id="subNote"></div>
-      </section>
-      <section class="card c6">
-        <h2>更新<span class="hint" id="updHint"></span></h2>
-        <div class="acts">
-          <button class="btn" id="btnUpdate">检查更新</button>
-        </div>
-        <div class="pbar" id="progUpd" hidden><i></i><b>0%</b></div>
-        <div class="note" id="upd"></div>
-      </section>
-      <section class="card c6">
+
+      <section class="card">
         <h2>反馈</h2>
         <div style="display:grid;gap:8px">
           <input class="txt" id="fbTitle" placeholder="标题（可留空）" autocomplete="off">
-          <textarea id="fbDetail" placeholder="遇到的问题、复现步骤；日志会自动附上"></textarea>
+          <textarea id="fbDetail" placeholder="遇到的问题、怎么复现；日志会自动附上"></textarea>
           <div class="acts"><button class="btn" id="fbSend">发送反馈</button></div>
         </div>
       </section>
+
+      <section class="card">
+        <h2>AI 接口<span class="hint">高级 · 给开发者</span></h2>
+        <p class="sub">允许本机的 AI 客户端（比如 Claude Code）通过接口直接操作这个程序。</p>
+        <div class="gwrap" id="apiPills"></div>
+        <div class="acts" style="margin-top:12px;align-items:center">
+          <label class="swl" title="关闭后所有 /ai/v1 调用都返回 401"><span class="sw"><input type="checkbox" id="apiOn"><i></i></span>允许调用</label>
+          <select class="sel" id="apiLevel" title="AI 最多能做到哪一步">
+            <option value="read">只读</option>
+            <option value="write">可改配置</option>
+            <option value="full">完全控制</option>
+          </select>
+          <button class="btn sm" data-act="api-copy">复制 token</button>
+          <button class="btn sm" data-act="api-regen">重置 token</button>
+        </div>
+        <details class="more">
+          <summary>接入方式</summary>
+          <div id="apiBody"></div>
+        </details>
+        <div class="note" id="apiNote"></div>
+      </section>
+      </div>
+      </div>
+
+      <div class="grid" style="margin-top:12px">
       <section class="card c12">
-        <h2>日志<span class="hint" id="logHint">最近 60 行</span></h2>
+        <h2>日志<span class="hint"><span id="logHint">最近 60 行</span><button class="btn sm" id="btnLog">刷新</button></span></h2>
         <pre class="logbox" id="logs">—</pre>
       </section>
       </div>
@@ -868,7 +990,7 @@ html[data-theme="dark"] .empty{color:var(--ink2)}
 </div>
 
 <script>
-var UI_VER = '1.3.1';
+var UI_VER = '1.4.0';
 var $ = function (s, r) { return (r || document).querySelector(s); };
 /* 隐私模式 / 组策略会禁掉 localStorage，直接访问会抛异常并中断整段脚本的执行
    （连轮询都不会启动，页面永远停在空白骨架），所以统一走这层包装，坏了就用默认值。 */
@@ -911,6 +1033,11 @@ function cycleTheme() {
   applyTheme(order[(order.indexOf(THEME) + 1) % 3]);
 }
 
+/* Windows 不渲染国旗 emoji（区域指示符），会画成「US」两个字母贴在名字前面。
+   展示时去掉；data-name 等仍用原名，切换节点不受影响。 */
+function plain(s) {
+  return String(s == null ? '' : s).replace(/\uD83C[\uDDE6-\uDDFF]/g, '').replace(/^\s+/, '');
+}
 function esc(v) {
   return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
     return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
@@ -1117,15 +1244,17 @@ document.addEventListener('focusout', function () { setTimeout(flushStale, 0); }
 
 var TITLES = {
   home: ['概览', '现在通不通，一眼看完'],
-  fix: ['修复', '不通的时候来这一页：先出结论，再动手'],
-  speed: ['加速', '出口与节点：慢就换，打不开就单独开个场景'],
-  ai: ['AI', 'AI 编程工具：流量有没有走代理、出口在哪个国家'],
-  tools: ['工具', '校园网 · GitHub · 本机解析 · OCR'],
-  settings: ['设置', '订阅、运行模式、更新与日志']
+  speed: ['节点', '选节点、测速度、管订阅'],
+  rules: ['分流', '哪些网站走哪个出口'],
+  ai: ['AI', 'AI 账号的出口，和 AI 工具的代理'],
+  fix: ['修复', '上不了网、某个网站打不开，来这里'],
+  settings: ['设置', '运行方式、后台服务、更新与日志']
 };
 // 旧的深链接（书签里存着 nodes/scenes/ai/subs）落到新页面，别让人打开是空白
 // ai 在 1.3.0 已经是真页面，不能再当旧别名指向 tools（否则点 AI 会跳到工具页）
-var VIEW_ALIAS = { nodes: 'speed', scenes: 'speed', subs: 'settings' };
+// 1.4.0：工具页拆散（解析/OCR/校园网进设置，GitHub 进修复），订阅搬到节点页，模块搬到分流页
+var VIEW_ALIAS = { nodes: 'speed', scenes: 'rules', subs: 'speed', tools: 'settings' };
+var VIEW_ORDER = ['home', 'speed', 'rules', 'ai', 'fix', 'settings'];
 
 function setView(v) {
   v = VIEW_ALIAS[v] || v;
@@ -1134,10 +1263,14 @@ function setView(v) {
   VIEW = v;
   LS.set('vpn.view', v);
   var i;
-  var ORDER = ['home', 'fix', 'speed', 'ai', 'tools', 'settings'];
+  var ORDER = VIEW_ORDER;
   var dir = '';
   if (prev && ORDER.indexOf(v) > ORDER.indexOf(prev)) dir = 'right';
   else if (prev && ORDER.indexOf(v) < ORDER.indexOf(prev)) dir = 'left';
+  // 换页回到顶部：以前停在上一页的滚动位置，新页面从半中间开始
+  if (prev !== v) window.scrollTo(0, 0);
+  // 日志以前要手动点「刷新」才出来，进设置页时先拉一次
+  if (v === 'settings' && prev !== v && prev) loadLogs();
   var views = document.querySelectorAll('.view');
   for (i = 0; i < views.length; i += 1) {
     var el = views[i];
@@ -1182,8 +1315,10 @@ function renderTop() {
   pw.dataset.on = on ? '1' : '0';
 
   var sp = $('#btnSysProxy');
-  sp.textContent = S.sysproxy_hold ? '系统代理 · 暂缓' : (S.sysproxy ? '系统代理 · 开' : '系统代理 · 关');
-  sp.className = 'btn' + (S.sysproxy ? ' primary' : '');
+  var spHtml = '<span>' + (S.sysproxy_hold ? '系统代理 · 暂缓' : '系统代理') + '</span><span class="tg"></span>';
+  if (sp.innerHTML !== spHtml) sp.innerHTML = spHtml;
+  sp.className = 'sysp' + (S.sysproxy_hold ? ' hold' : (S.sysproxy ? ' on' : ''));
+  sp.title = S.sysproxy_hold ? '网络还没就绪，暂缓接管' : (S.sysproxy ? '已接管：浏览器等程序走本机代理。点一下释放' : '未接管：点一下让浏览器等程序走本机代理');
 
   var b = '', warn = false;
   if (S.error) { b = S.error; }
@@ -1203,10 +1338,10 @@ function renderHome() {
   var cur = S.current || '';
   var c = null, i;
   for (i = 0; i < nodes.length; i += 1) if (nodes[i].name === cur) { c = nodes[i]; break; }
-  $('#curName').textContent = cur || '未选择节点';
+  $('#curName').textContent = plain(cur) || '未选择节点';
   $('#curName').title = cur || '';
   var meta = [];
-  if (c) meta.push((c.flag || '') + ' ' + (c.region || ''));
+  if (c && c.region) meta.push(c.region);
   if (S.group) meta.push('主组 ' + S.group);
   if (S.sub && S.sub.name) meta.push(S.sub.name);
   $('#curSub').textContent = cur ? meta.filter(Boolean).join(' · ') : '等待内核就绪';
@@ -1258,7 +1393,7 @@ function renderChips() {
   (S.regions || []).forEach(function (r) {
     if (!r.cc) return;
     h += '<button class="chip' + (REG === r.cc ? ' on' : '') + '" data-reg="' + esc(r.cc) + '">'
-      + esc(r.flag || '') + ' ' + esc(r.region) + ' <i>' + n(r.count) + '</i></button>';
+      + esc(r.region) + ' <i>' + n(r.count) + '</i></button>';
   });
   patch('#chips', h);
 }
@@ -1322,27 +1457,39 @@ function renderProgs() {
   });
 }
 
+var NODE_FOLD = 12;      // 默认只列最快的 12 个：整页滚动就能看到下面的订阅，不用在小框里滚
+var NALL = false;
 function renderNodes() {
   var list = pickNodes();
-  var h = list.map(function (x, i) {
+  // 当前节点永远排第一行：按延迟排时它常常埋在几十行中间，看不到自己用的是哪个
+  var ci = -1, k;
+  for (k = 0; k < list.length; k += 1) if (list[k].current) { ci = k; break; }
+  if (ci > 0) list.unshift(list.splice(ci, 1)[0]);
+  var total = list.length;
+  var folded = !NALL && !Q.trim() && total > NODE_FOLD + 3;
+  var shown = folded ? list.slice(0, NODE_FOLD) : list;
+  var h = shown.map(function (x, i) {
     var pu = x.purity == null ? '<div class="pu dim">—</div>'
       : '<div class="pu" title="第三方纯净度评分">' + rnd(x.purity) + '</div>';
-    var reg = x.region && x.region !== '其它' ? '<span class="rg">' + esc(x.region) + '</span>' : '';
+    var nm = plain(x.name);
+    var reg = x.region && x.region !== '其它' && nm.indexOf(x.region) < 0 ? '<span class="rg">' + esc(x.region) + '</span>' : '';
     return '<div class="lrow' + (x.current ? ' cur' : '') + '" data-name="' + esc(x.name) + '" title="' + esc(x.name) + '">'
-      + '<div class="ix">' + (i + 1) + '</div>'
-      + '<div class="fl">' + esc(x.flag || '') + '</div>'
-      + '<div class="nm">' + esc(x.name) + reg + '</div>'
+      + '<div class="ix' + (x.current ? ' now' : '') + '">' + (x.current ? '当前' : (ci > 0 ? i : i + 1)) + '</div>'
+      + '<div class="fl">' + (x.cc ? '<span class="cc">' + esc(String(x.cc).toUpperCase()) + '</span>' : '') + '</div>'
+      + '<div class="nm">' + esc(nm) + reg + '</div>'
       + pu + dcell(x.delay) + '</div>';
   }).join('');
-  // 区分"一个节点都没有"和"筛掉了"：前者要指路去订阅页，否则用户会以为程序坏了
+  if (folded) h += '<button class="lmore" data-act="nodes-all">显示全部 ' + total + ' 个节点</button>';
+  else if (NALL && total > NODE_FOLD + 3 && !Q.trim()) h += '<button class="lmore" data-act="nodes-all">收起，只看最快的 ' + NODE_FOLD + ' 个</button>';
+  // 区分"一个节点都没有"和"筛掉了"：前者要指路去订阅，否则用户会以为程序坏了
   patch('#nlist', h || '<div class="empty">' + (((S && S.nodes) || []).length
     ? '没有匹配的节点：清空搜索框，或点上面的「全部」'
-    : '还没有节点。到「订阅」页粘贴订阅链接，拉取成功后节点会自动出现在这里') + '</div>');
+    : '还没有节点。在下面「订阅」里粘贴订阅链接，拉取成功后节点会自动出现在这里') + '</div>');
 
   var nodes = (S && S.nodes) || [];
   var tested = nodes.filter(function (x) { return x.delay != null && x.delay > 0; });
   var best = tested.length ? Math.min.apply(null, tested.map(function (x) { return x.delay; })) : null;
-  var foot = '<span>显示 ' + list.length + ' / ' + nodes.length + '</span><span>已测 ' + tested.length + '</span>';
+  var foot = '<span>显示 ' + shown.length + ' / ' + nodes.length + '</span><span>已测 ' + tested.length + '</span>';
   if (best) foot += '<span class="num">最快 ' + rnd(best) + ' ms</span>';
   foot += '<span class="grow"></span>';
   if (S.delay_error) foot += '<span class="hint err">测速失败：' + esc(S.delay_error) + (S.delay_ts ? ' · 数据 ' + ago(S.delay_ts) : '') + '</span>';
@@ -1367,11 +1514,11 @@ function nodeOptions(cur) {
   var names = list.map(function (x) { return x.name; });
   var h = '';
   if (!cur || names.indexOf(cur) < 0) {
-    h += '<option value="">' + (cur ? esc(cur) + '（不在列表）' : '自动（按偏好地区）') + '</option>';
+    h += '<option value="">' + (cur ? esc(plain(cur)) + '（自动挑选）' : '自动（按偏好地区）') + '</option>';
   }
   h += list.map(function (x) {
     return '<option value="' + esc(x.name) + '"' + (x.name === cur ? ' selected' : '') + '>'
-      + esc(x.flag || '') + ' ' + esc(x.name) + (x.delay ? ' · ' + rnd(x.delay) + 'ms' : '') + '</option>';
+      + esc(plain(x.name)) + (x.delay ? ' · ' + rnd(x.delay) + 'ms' : '') + '</option>';
   }).join('');
   return h;
 }
@@ -1384,7 +1531,7 @@ function renderScenes() {
     var meta = [];
     if (isRule) meta.push('规则 → ' + (sc.target || '主组'));
     if (auto) meta.push('自动 · ' + n(sc.auto_members || 0) + ' 个活节点里挑最快');
-    if (exit) meta.push('出口 ' + exit);
+    if (exit) meta.push('出口 ' + plain(exit));
     if (sc.delay) meta.push(rnd(sc.delay) + ' ms');
     meta.push(n(sc.domains) + ' 条匹配');
     if (!isRule) meta.push(sc.main && exit === sc.main ? '与主代理一致' : (sc.members ? n(sc.members) + ' 个候选' : '等待内核'));
@@ -1399,7 +1546,7 @@ function renderScenes() {
       // 只转义 desc、把 join 后的整段原样塞进 innerHTML 就是存储型 XSS。
       + '<em>' + esc(sc.desc || '') + ' · ' + esc(meta.join(' · ')) + '</em></div>'
       + mid
-      + '<label class="sw"><input type="checkbox" data-scene-on="' + esc(sc.key) + '"' + (sc.enabled ? ' checked' : '') + '><i></i></label>'
+      + '<label class="sw" title="' + (sc.enabled ? '已启用，点一下关闭' : '已关闭，点一下启用') + '"><input type="checkbox" data-scene-on="' + esc(sc.key) + '"' + (sc.enabled ? ' checked' : '') + '><i></i></label>'
       + '<button class="btn" data-act="mod-edit" data-key="' + esc(sc.key) + '" title="直接改 JSON">编辑</button>'
       + '</div>';
   }).join('');
@@ -1649,7 +1796,7 @@ function renderCampus() {
   if (c.error) note.push('上次失败：' + c.error);
   else if (c.detail) note.push(c.detail);
   if (c.need_manual) note.push('这个门户要验证码：需要手动登录一次（点「立即登录」会告诉你地址）。');
-  if (!c.user_cfg) note.push('填学号和密码 → 打开右侧开关，之后掉线会自动重登。');
+  if (!c.user_cfg) note.push('填学号和密码，打开「掉线自动重登」，之后掉线会自动登回去。');
   patch('#cpNote', esc(note.join(' · ')) || '密码存在本机（DPAPI 加密），不会写进日志，也不会发给任何服务器。');
   cpFill();
 }
@@ -1794,9 +1941,9 @@ function renderDns() {
   if (p && !p.ok) note = '向 127.0.0.1:53 查询失败：' + (p.error || '未知') + '。依赖本地解析器的程序（Node/Go 写的 CLI、AI 面板、git 助手）会报 cannot resolve。';
   else if (!on) note = '兜底已关闭。只有那些把「本机解析器」当成 127.0.0.1:53 的程序会受影响，浏览器不受影响。';
   else if (!d.running && d.reason) note = d.reason + '。既然已经有解析器在服务，这里就不插手。';
-  else note = 'Node/c-ares、Go 的 netgo 这类程序不走系统缓存服务，而是默认去问 127.0.0.1:53。这里给它一个真解析器（上游 223.5.5.5 / 119.29.29.29），端口被别人占着就自动让位。';
+  else note = '只影响把 127.0.0.1:53 当解析器的命令行工具（Node、Go 写的那类），浏览器不受影响；端口被别的程序占着时自动让位。';
   patch('#dnsNote', '<span class="dim">' + esc(note) + '</span>');
-  $('#dnsHint').textContent = d.running ? '127.0.0.1:53' : '';
+  $('#dnsHint').textContent = '';
   var sw = $('#dnsOn');
   if (sw && document.activeElement !== sw) sw.checked = on;
 }
@@ -1841,11 +1988,13 @@ function renderOcr() {
   if (n(o.cacheHits)) pills.push('<span class="gp">缓存命中 ' + n(o.cacheHits) + '</span>');
   patch('#ocrPills', pills.join(''));
   var note = '';
-  if (o.reason) note = o.reason;
+  // 后端原样带回来的 Python 异常（URLError: <urlopen error timed out>）普通用户看不懂，翻成人话
+  if (o.reason && /urlopen|URLError|timed out|refused|WinError/i.test(o.reason)) note = '桥没有响应（' + (/timed out/i.test(o.reason) ? '连接超时' : '连不上') + '）。点「重启桥」试试。';
+  else if (o.reason) note = o.reason;
   else if (!on) note = '守护已关：桥不会自动拉起，端口没人听的时候 AI 面板会报连不上 8791。';
   else if (!o.ok) note = '桥没在听 ' + (o.port || 8791) + '。点「重启桥」；还不行就看目录里有没有 server.mjs。';
-  patch('#ocrNote', esc(note) || ('图片先送到 127.0.0.1:' + (o.port || 8791) + ' 换成文字再转发给模型。它和代理无关：阿里云域名在规则里直连。'));
-  $('#ocrHint').textContent = o.ok ? (o.dir || '') : '';
+  patch('#ocrNote', esc(note) || '<span class="dim">和代理无关：只在本机 127.0.0.1:' + esc(o.port || 8791) + ' 转一手。</span>');
+  $('#ocrHint').textContent = '';
   var sw = $('#ocrOn');
   if (sw && document.activeElement !== sw) sw.checked = on;
 }
@@ -1871,6 +2020,7 @@ var AE = { data: null, busy: false };
 function renderAIPage() {
   renderAienv();
   renderAI();
+  renderAiAcc();
   renderModulesApi();
 }
 
@@ -1889,7 +2039,7 @@ function renderAienv() {
 
   var h = '';
   if (!d) {
-    h = '<div class="note dim">点上面的按钮看现状：只查 PATH 与环境变量，不联网也不改设置。</div>';
+    h = '<div class="note dim">还没查过。点「测一条链路」看现状：只读 PATH 和环境变量，不改任何设置。</div>';
   } else {
     var cur = (d.env && (d.env.HTTPS_PROXY || d.env.https_proxy)) || '';
     h += '<div class="kv">';
@@ -1912,7 +2062,7 @@ function renderAienv() {
       }
       if (t.found && t.via_proxy && t.direct) {
         if (t.direct.ok && !t.via_proxy.ok) {
-          h += '<div class="why">直连能通、经代理不通：节点或规则挡住了这条链路（去「加速」换个节点再测）。</div>';
+          h += '<div class="why">直连能通、经代理不通：节点或规则挡住了这条链路（去「节点」页换一个再测）。</div>';
         } else if (!t.direct.ok && !t.via_proxy.ok) {
           h += '<div class="why">直连和经代理都不通：先确认内核在跑（「修复」页一键体检），这不是分流问题。</div>';
         } else if (!t.direct.ok && t.via_proxy.ok) {
@@ -1977,7 +2127,7 @@ function renderAI() {
   if (a.node_tz) bits.push('节点时区 ' + a.node_tz);
   if (a.sys_tz) bits.push('本机时区 ' + a.sys_tz);
   h += '<div class="kv">';
-  h += '<div class="l"><span class="k">出口</span><span class="v">' + esc(a.node || '未选择') + '</span></div>';
+  h += '<div class="l"><span class="k">出口</span><span class="v">' + esc(plain(a.node) || '未选择') + '</span></div>';
   h += '<div class="l"><span class="k">地区</span><span class="v dim">' + esc(bits.join(' · ') || '—') + '</span></div>';
   h += '</div>';
   h += '<div style="margin-top:10px"><select class="sel" id="aiNode" style="width:100%"' + (on ? '' : ' disabled') + '>' + nodeOptions(a.node) + '</select></div>';
@@ -1990,6 +2140,218 @@ function renderAI() {
     + '<button class="btn sm" data-act="ai-launcher">生成启动器</button>'
     + '</div>';
   patch('#aiBody', h, '#aiBody select');
+}
+
+/* ───── AI 出口锁定（1.4.0）：一个账号一个固定出口 ───── */
+var AS = { consist: null, consistPid: '' };
+
+function asData() { return (S && S.ai_accounts) || {}; }
+
+function asProbePill(p) {
+  var w = p.probe_worst || '';
+  if (!w) return '<span class="gp" title="还没测过这个档案对应的服务">未探测</span>';
+  var label = {
+    ok: '服务可用', challenge: '要人机验证', region_blocked: '地区封锁',
+    rate_limited: '被限流', tls_blocked: 'TLS 被拦', unreachable: '连不上'
+  }[w] || w;
+  // 只有 ok 是绿的；challenge/rate_limited 是「能用但会折腾」，不标红
+  var cls = w === 'ok' ? 'ok' : (w === 'challenge' || w === 'rate_limited' ? '' : 'bad');
+  return '<span class="gp ' + cls + '" title="' + esc(p.probe_worst || '') + '">' + esc(label) + '</span>';
+}
+
+function asCard(p) {
+  var h = '<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px">';
+  h += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+    + '<b>' + esc(p.name || p.id) + '</b>'
+    + '<span class="gp">' + esc(p.service_label || p.service || '') + '</span>'
+    + asProbePill(p) + '</div>';
+  h += '<div class="kv" style="margin-top:8px">';
+  // 出口是 IPv6 要单独标出来：地址族从 v4 换成 v6，在服务端看来同样是一次身份变化
+  var v6 = p.locked && String(p.locked_ip || '').indexOf(':') >= 0;
+  h += '<div class="l"><span class="k">出口</span><span class="v">'
+    + (p.locked ? esc(p.locked_ip || '') + (v6 ? ' <span class="dim">· IPv6</span>' : '')
+                : '<span class="dim">未锁定（换节点会换 IP）</span>') + '</span></div>';
+  // 池只有 1 个节点时必须说实话 —— 实测这台机场 55 个节点里 27 个是独苗，
+  // 显示成「可换」会让人以为随便换都安全，一换就换 IP 了
+  var pool = p.pool_size || 0;
+  h += '<div class="l"><span class="k">可换</span><span class="v dim">'
+    + (pool > 1 ? n(pool) + ' 个节点同出口，换节点不换 IP'
+      : pool === 1 ? '没有同出口的备选，换节点就等于换 IP'
+      : p.locked ? '出口画像里查不到这个节点，建议重建画像' : '—') + '</span></div>';
+  h += '<div class="l"><span class="k">漂移</span><span class="v dim">'
+    + (p.drift_30d ? n(p.drift_30d) + ' 次 / 30 天' : '没有记录') + '</span></div>';
+  h += '</div>';
+  h += '<div class="acts" style="margin-top:8px">'
+    + (p.locked
+        ? '<button class="btn sm" data-act="as-unlock" data-id="' + esc(p.id) + '">解锁</button>'
+        : '<button class="btn sm primary" data-act="as-lock" data-id="' + esc(p.id) + '">锁定当前出口</button>')
+    + '<button class="btn sm" data-act="as-del" data-id="' + esc(p.id) + '">删除</button>'
+    + '</div></div>';
+  return h;
+}
+
+function asRow(p) {
+  var h = '<div style="padding:8px 0;border-top:1px solid var(--line)">';
+  h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
+    + '<code style="font-size:12px">' + esc(p.id) + '</code>'
+    + '<span class="gp">' + esc(p.service) + '</span>'
+    + asProbePill(p)
+    + '<span class="dim" style="font-size:11.5px">组 ' + esc(p.bind_group) + '</span></div>';
+  h += '<div class="dim" style="font-size:12px;margin-top:4px">锁定 '
+    + (p.locked ? esc(p.locked_ip || '') : '—')
+    + ' · 池 ' + n(p.pool_size) + ' · 绑定 ' + esc(plain(p.bind_node) || '—')
+    + ' · 漂移 ' + n(p.drift_30d) + '/30d · 探测 ' + esc(p.probe ? Object.keys(p.probe).length + ' 项' : '0') + '</div>';
+  h += '<div class="acts" style="margin-top:6px">'
+    + (p.locked
+        ? '<button class="btn sm" data-act="as-unlock" data-id="' + esc(p.id) + '">解锁</button>'
+        : '<button class="btn sm" data-act="as-lock" data-id="' + esc(p.id) + '">锁定当前出口</button>')
+    + '<button class="btn sm" data-act="as-del" data-id="' + esc(p.id) + '">删除</button>'
+    + '</div></div>';
+  return h;
+}
+
+function asConsistBlock(c) {
+  var items = c.items || [];
+  if (!items.length) return '';
+  var h = '<div style="margin-top:12px"><div class="dim" style="font-size:12px">环境自洽 · '
+    + n(c.score) + ' 分' + (c.loc ? ' · 出口 ' + esc(c.loc) : '') + '</div>';
+  items.forEach(function (it) {
+    var cls = it.level === 'block' ? 'bad' : (it.level === 'warn' ? '' : 'ok');
+    h += '<div style="margin-top:6px;font-size:12.5px">'
+      + '<span class="gp ' + cls + '">' + esc(it.level === 'block' ? '必改' : (it.level === 'warn' ? '建议' : '没问题')) + '</span> '
+      + esc(it.title || '');
+    if (it.msg) h += '<div class="dim" style="font-size:11.5px;margin-top:2px">' + esc(it.msg) + '</div>';
+    if (it.fix) h += '<div class="dim" style="font-size:11.5px">→ ' + esc(it.fix) + '</div>';
+    if (it.action === 'align_tz') h += '<button class="btn sm" data-act="as-align" style="margin-top:4px">对齐时区到出口国</button>';
+    h += '</div>';
+  });
+  return h + '</div>';
+}
+
+function renderAiAcc() {
+  var d = asData();
+  var profs = d.profiles || [];
+  var em = d.exitmap || {};
+  var view = d.view === 'pro' ? 'pro' : 'simple';
+  var on = d.sticky !== false;
+
+  patch('#asTabs', '<button class="chip' + (view === 'simple' ? ' on' : '') + '" data-act="as-view" data-v="simple">简单</button>'
+    + '<button class="chip' + (view === 'pro' ? ' on' : '') + '" data-act="as-view" data-v="pro">专业</button>');
+
+  var bits = em.exists
+    ? (n(em.exits) + ' 个出口 · ' + n(em.nodes_ok) + ' 节点已测'
+       + (em.failed ? ' · ' + n(em.failed) + ' 失败' : '')
+       + (em.v6_nodes ? ' · ' + n(em.v6_nodes) + ' 个 IPv6 出口（不进 AI 池）' : '')
+       + (em.stale ? ' · 已过期' : ''))
+    : '还没建画像';
+
+  var h = '<div class="kv">'
+    + '<div class="l"><span class="k">守护</span><span class="v">'
+      + (on ? '开 —— 换节点只换同一出口的' : '关 —— 不拦节点切换') + '</span></div>'
+    + '<div class="l"><span class="k">画像</span><span class="v dim">' + esc(bits) + '</span></div>'
+    + '</div>';
+
+  if (d.building) {
+    var pg = d.progress || {};
+    h += '<div class="note">正在重建画像：' + n(pg.done) + '/' + n(pg.total)
+      + (pg.node ? ' · ' + esc(plain(pg.node)) : '') + (pg.stage ? ' · ' + esc(pg.stage) : '')
+      + '（这期间不要手动切节点）</div>';
+  }
+
+  if (!profs.length) {
+    h += '<div class="note">还没有档案。一个档案 = 一个 AI 账号钉一个固定出口：'
+      + '之后换节点只在同一个出口 IP 的节点之间换，账号那边看到的 IP 一直不变。</div>';
+  } else if (view === 'simple') {
+    h += '<div class="ascards">';
+    profs.forEach(function (p) { h += asCard(p); });
+    h += '</div>';
+  } else {
+    h += '<div style="margin-top:8px">';
+    profs.forEach(function (p) { h += asRow(p); });
+    h += '</div>';
+  }
+
+  h += '<div class="acts" style="margin-top:12px">'
+    + '<button class="btn sm" data-act="as-new">新建档案</button>'
+    + '<button class="btn sm" data-act="as-build"' + (d.building ? ' disabled' : '') + '>'
+      + (em.exists ? '重建出口画像' : '建出口画像') + '</button>'
+    + '<button class="btn sm" data-act="as-consist">环境检查</button>'
+    + '<button class="btn sm" data-act="as-sticky">' + (on ? '关掉守护' : '打开守护') + '</button>'
+    + '</div>';
+
+  if (AS.consist) h += asConsistBlock(AS.consist);
+  patch('#asBody', h);
+}
+
+async function asView(v) {
+  var r = await api('/api/ai_view', { view: v });
+  if (r && r.ok === false) { toast(r.error || '切换失败', 'bad'); return; }
+  // 后端会回带新视图：立刻用上，不等下一次 /api/state 轮询，否则点了像没反应
+  if (r && r.ai) S.ai_accounts = r.ai;
+  renderAiAcc();
+}
+
+async function asNew() {
+  var name = prompt('给这个 AI 账号起个名字（只在本机显示）', '');
+  if (!name) return;
+  var svc = prompt('它属于哪个服务？\n可选：openai / anthropic / google-gemini / xai / perplexity / cursor / custom', 'anthropic');
+  if (svc === null) return;
+  var r = await api('/api/ai_profile/save', { profile: { service: (svc || 'anthropic').trim(), name: name } });
+  if (!r || r.ok === false) { toast((r && r.error) || '新建失败', 'bad'); return; }
+  toast(r.warning || '档案已建，下一步：锁定出口', r.warning ? 'bad' : 'good');
+  if (r.ai) { S.ai_accounts = r.ai; renderAiAcc(); }
+}
+
+async function asLock(id) {
+  var r = await api('/api/ai_profile/lock', { id: id });
+  if (!r || r.ok === false) { toast((r && r.error) || '锁定失败', 'bad'); return; }
+  toast(r.warning || '已锁定当前出口', r.warning ? 'bad' : 'good');
+  if (r.ai) { S.ai_accounts = r.ai; renderAiAcc(); }
+}
+
+async function asUnlock(id) {
+  if (!(await ask('解锁出口', '解锁后这个账号的出口会跟着节点走，服务端会看到 IP 变化。继续？', '解锁'))) return;
+  var r = await api('/api/ai_profile/unlock', { id: id, why: '用户在面板手动解锁' });
+  if (!r || r.ok === false) { toast((r && r.error) || '解锁失败', 'bad'); return; }
+  toast(r.warning || '已解锁', r.warning ? 'bad' : 'good');
+  if (r.ai) { S.ai_accounts = r.ai; renderAiAcc(); }
+}
+
+async function asDel(id) {
+  if (!(await ask('删除档案', '只删本机的档案记录，不影响账号本身。继续？', '删除'))) return;
+  var r = await api('/api/ai_profile/delete', { id: id });
+  if (!r || r.ok === false) { toast((r && r.error) || '删除失败', 'bad'); return; }
+  toast(r.warning || '已删除', r.warning ? 'bad' : 'good');
+  if (r.ai) { S.ai_accounts = r.ai; renderAiAcc(); }
+}
+
+async function asBuild() {
+  var r = await api('/api/ai_exitmap/build', {});
+  if (!r || r.ok === false) { toast((r && r.error) || '启动失败', 'bad'); return; }
+  if (r.ai) { S.ai_accounts = r.ai; renderAiAcc(); }
+  toast('开始测每个节点的真实出口，几十个节点要几分钟', 'good');
+}
+
+async function asConsistCheck() {
+  var r = await api('/api/ai_consist', {}, { timeout: API_SLOW });
+  if (!r || r.ok === false) { toast((r && r.error) || '检查失败', 'bad'); return; }
+  AS.consist = r.consist;
+  renderAiAcc();
+}
+
+async function asAlign() {
+  var r = await api('/api/ai_consist/apply', { action: 'align_tz' });
+  if (!r || r.ok === false) { toast((r && r.error) || '对齐失败', 'bad'); return; }
+  AS.consist = r.consist;
+  renderAiAcc();
+  toast(r.message || '已对齐系统时区', 'good');
+}
+
+async function asSticky() {
+  var d = asData();
+  var r = await api('/api/ai_sticky', { on: d.sticky === false });
+  if (!r || r.ok === false) { toast((r && r.error) || '切换失败', 'bad'); return; }
+  if (r.ai) { S.ai_accounts = r.ai; renderAiAcc(); }
 }
 
 /* ───── 订阅 ───── */
@@ -2540,7 +2902,7 @@ function goProblem(kind) {
     setView('fix');
     var h = $('#dgHost');
     if (h) { h.focus(); if (h.select) h.select(); }
-    toast('填一个域名，点「DNS + 逐跳」');
+    toast('填网站地址，再点「查这个网站」');
   } else if (kind === 'slow') {
     setView('speed');
     var t = $('#btnTest2') || $('#btnTest');
@@ -2556,15 +2918,14 @@ function renderDirect() {
   if (!box) return;
   var ds = (S && S.direct && S.direct.domains) || [];
   if (!ds.length) {
-    box.innerHTML = '<div class="ndrow"><span class="ndk">还没有加过</span>'
-      + '<span class="ndv">某个站点打不开、又确认是被分流到海外节点害的：把它加进来</span></div>';
+    box.innerHTML = '<div class="dempty">还没有加过</div>';
     return;
   }
-  box.innerHTML = ds.map(function (d) {
-    return '<div class="ndrow"><span class="ndk">直连</span><span class="ndv">' + esc(d)
-      + ' <button class="btn" data-act="dct-del" data-d="' + esc(d)
-      + '" title="以后让它重新按规则走">取消</button></span></div>';
-  }).join('');
+  box.innerHTML = '<div class="dchips">' + ds.map(function (d) {
+    return '<span class="dchip">' + esc(d)
+      + '<button data-act="dct-del" data-d="' + esc(d)
+      + '" title="取消直连，以后重新按规则走" aria-label="取消直连 ' + esc(d) + '">×</button></span>';
+  }).join('') + '</div>';
 }
 
 function dctNote(txt, bad) {
@@ -2608,11 +2969,11 @@ async function dctDel(d) {
 
 function renderView(v) {
   if (v === 'home') renderHome();
-  else if (v === 'fix') { renderDoctor(); renderDirect(); renderNetDoc(); }
-  else if (v === 'speed') { renderChips(); renderNodes(); renderScenes(); }
+  else if (v === 'speed') { renderChips(); renderNodes(); renderSubs(); }
+  else if (v === 'rules') { renderScenes(); renderDirect(); }
   else if (v === 'ai') renderAIPage();
-  else if (v === 'tools') { renderCampus(); renderDns(); renderGithub(); renderOcr(); }
-  else if (v === 'settings') { renderSettings(); renderSubs(); }
+  else if (v === 'fix') { renderDoctor(); renderNetDoc(); renderGithub(); }
+  else if (v === 'settings') { renderSettings(); renderDns(); renderOcr(); renderCampus(); renderModulesApi(); }
 }
 function render() {
   if (!S) return;
@@ -2693,6 +3054,8 @@ document.addEventListener('click', async function (e) {
   if (t.closest('#btnTheme')) { cycleTheme(); return; }
   if (t.closest('#btnPower')) {
     var on = t.closest('#btnPower').dataset.on !== '1';
+    // 断开是一键断网：侧栏常驻、离导航只有几十像素，误点代价太大，问一次
+    if (!on && !(await ask('断开连接', '内核会停止、系统代理会还原，所有走代理的网站和 AI 工具都会断开。确定断开？', '断开'))) return;
     toast(on ? '正在连接…' : '正在断开…');
     var rp = await api('/api/power', { on: on });
     if (rp && rp.ok === false) toast(rp.error || '操作失败', 'bad');
@@ -2707,7 +3070,7 @@ document.addEventListener('click', async function (e) {
     setTimeout(refresh, 500);
     return;
   }
-  var chip = t.closest('.chip');
+  var chip = t.closest('.chip[data-reg]');
   if (chip) {
     REG = chip.dataset.reg || '';
     LS.set('vpn.reg', REG);
@@ -2717,7 +3080,7 @@ document.addEventListener('click', async function (e) {
   var row = t.closest('.lrow');
   if (row && row.dataset.name) {
     if (row.classList.contains('cur')) return;
-    toast('切换到 ' + row.dataset.name);
+    toast('切换到 ' + plain(row.dataset.name));
     var rsel = await api('/api/select', { name: row.dataset.name });
     if (rsel && rsel.ok === false) toast(rsel.error || '切换失败', 'bad');
     setTimeout(refresh, 700);
@@ -2840,6 +3203,7 @@ document.addEventListener('click', function (e) {
   else if (a === 'mod-export') modExport();
   else if (a === 'mod-import') modImport();
   else if (a === 'mod-reset') modReset();
+  else if (a === 'nodes-all') { NALL = !NALL; renderNodes(); }
   else if (a === 'api-copy') apiCopy();
   else if (a === 'api-regen') apiRegen();
   else if (a === 'nd-run') ndRun();
@@ -2864,6 +3228,15 @@ document.addEventListener('click', function (e) {
       else toast((r && r.error) || '切换失败', 'bad');
     });
   }
+  else if (a === 'as-view') asView(el.dataset.v);
+  else if (a === 'as-new') asNew();
+  else if (a === 'as-lock') asLock(el.dataset.id);
+  else if (a === 'as-unlock') asUnlock(el.dataset.id);
+  else if (a === 'as-del') asDel(el.dataset.id);
+  else if (a === 'as-build') asBuild();
+  else if (a === 'as-consist') asConsistCheck();
+  else if (a === 'as-align') asAlign();
+  else if (a === 'as-sticky') asSticky();
   else if (a === 'ae-probe') aeLoad(true);
   else if (a === 'ae-apply') aeApply();
   else if (a === 'ae-clear') aeClear();
@@ -3161,10 +3534,10 @@ $('#agreeOk').addEventListener('click', async function () {
 
 document.addEventListener('keydown', function (e) {
   var tag = document.activeElement ? document.activeElement.tagName : '';
-  // Alt+1..5 直达五页：键盘走完一遍不用摸鼠标
-  if (e.altKey && !e.ctrlKey && /^[1-5]$/.test(e.key)) {
+  // Alt+1..6 直达六页：键盘走完一遍不用摸鼠标
+  if (e.altKey && !e.ctrlKey && /^[1-6]$/.test(e.key)) {
     e.preventDefault();
-    setView(['home', 'fix', 'speed', 'tools', 'settings'][Number(e.key) - 1]);
+    setView(VIEW_ORDER[Number(e.key) - 1]);
     return;
   }
   if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') {

@@ -23,7 +23,7 @@ log = logging.getLogger("webui")
 
 WEB_PORT_DEFAULT = 7892
 # 前端界面版本；assets/index.html 里的 UI_VER 必须一致，不一致前端会自动刷新
-UI_VER = "1.3.1"
+UI_VER = "1.4.0"
 
 # 单页面板的 CSP：脚本/样式必须放行 inline —— assets/index.html 是单文件内联
 # 页面（拆出去就得多发几个请求，而且别人正在改这个文件）；其余一律只允许自身，
@@ -278,6 +278,9 @@ def build_state(app) -> dict[str, Any]:
         "delay_error": str(st.get("delay_error") or ""),
         "progress": st.get("progress") or {},
         "ai": app.ai_status(),
+        # AI 出口锁定（1.4.0）：档案 / 出口画像 / 锁与漂移。
+        # 卡片与专业视图都从这一份数据渲染，AI 客户端读 /api/state 也能拿到。
+        "ai_accounts": app.ai_state(),
         # 场景模块：组名、当前出口、成员数，前端直接渲染（2.5.9 起是数据驱动的，
         # 用户自己加的场景也会出现在这里，字段只增不减）
         "scenes": app.scenes_status(),
@@ -420,7 +423,7 @@ class WebUI:
         """
         table: dict[str, Callable[[dict], Any]] = {}
         for part in (self._routes_node, self._routes_sub, self._routes_probe,
-                     self._routes_scene, self._routes_misc):
+                     self._routes_scene, self._routes_aiaccount, self._routes_misc):
             table.update(part())
         return table
 
@@ -953,6 +956,96 @@ class WebUI:
             "/api/doctor/egress": doctor_egress,
             "/api/doctor/hosts": doctor_hosts,
             "/api/doctor/conn": doctor_conn,
+        }
+
+    # ── AI 档案（1.4.0）：一个账号一个固定出口 ──
+    def _routes_aiaccount(self) -> dict[str, Callable[[dict], Any]]:
+        """档案 CRUD、锁/解锁、出口画像重建、环境自洽。
+
+        AI 接口看到的「写操作」全在这里：每个处理器都回带一份最新的 ai 视图，
+        这样面板和 AI 客户端都不需要再取一次状态（少一次竞态）。
+        """
+        app = self.app
+
+        def _ai(_body=None):
+            return {"ok": True, "ai": app.ai_state()}
+
+        def profile_save(body):
+            b = body or {}
+            patch = b.get("profile") if isinstance(b.get("profile"), dict) else b
+            ok, note = app.ai_profile_save(patch)
+            if ok:
+                # 档案存了但配置没同步时 note 非空：仍然算成功，只是要提示
+                return {"ok": True, "warning": note, "ai": app.ai_state()}
+            return {"ok": False, "error": note, "ai": app.ai_state()}
+
+        def profile_delete(body):
+            pid = str((body or {}).get("id") or "").strip()
+            if not pid:
+                return {"ok": False, "error": "缺少档案 id", "ai": app.ai_state()}
+            ok, note = app.ai_profile_delete(pid)
+            if ok:
+                return {"ok": True, "warning": note, "ai": app.ai_state()}
+            return {"ok": False, "error": note, "ai": app.ai_state()}
+
+        def profile_lock(body):
+            b = body or {}
+            ok, note = app.ai_profile_lock(str(b.get("id") or "").strip(),
+                                           str(b.get("ip") or "").strip())
+            if ok:
+                return {"ok": True, "warning": note, "ai": app.ai_state()}
+            return {"ok": False, "error": note, "ai": app.ai_state()}
+
+        def profile_unlock(body):
+            b = body or {}
+            ok, note = app.ai_profile_unlock(str(b.get("id") or "").strip(),
+                                             str(b.get("why") or "").strip())
+            if ok:
+                return {"ok": True, "warning": note, "ai": app.ai_state()}
+            return {"ok": False, "error": note, "ai": app.ai_state()}
+
+        def exitmap_state(_body=None):
+            return _ai()
+
+        def exitmap_build(_body=None):
+            # 遍历几十个节点要几分钟：只排队，前端轮询 ai.building / ai.progress
+            out = app.ai_exitmap_build()
+            out["ai"] = app.ai_state()
+            return out
+
+        def consist(body):
+            pid = str((body or {}).get("id") or "").strip()
+            return {"ok": True, "consist": app.ai_consist(pid)}
+
+        def consist_apply(body):
+            b = body or {}
+            action = str(b.get("action") or "").strip()
+            if not action:
+                return {"ok": False, "error": "缺少 action（align_tz / restore_tz）"}
+            ok, msg = app.ai_consist_apply(action, str(b.get("id") or "").strip())
+            return {"ok": ok, "message": msg, "consist": app.ai_consist(str(b.get("id") or "").strip())}
+
+        def view_set(body):
+            ok, err = app.ai_view_set(str((body or {}).get("view") or "").strip())
+            return {"ok": ok, "error": err, "ai": app.ai_state()}
+
+        def sticky_toggle(body):
+            on = _flag((body or {}).get("on", True), "on")
+            ok, err = app.ai_sticky_set(on)
+            return {"ok": ok, "error": err, "ai": app.ai_state()}
+
+        return {
+            "/api/ai_profiles": _ai,
+            "/api/ai_profile/save": profile_save,
+            "/api/ai_profile/delete": profile_delete,
+            "/api/ai_profile/lock": profile_lock,
+            "/api/ai_profile/unlock": profile_unlock,
+            "/api/ai_exitmap": exitmap_state,
+            "/api/ai_exitmap/build": exitmap_build,
+            "/api/ai_consist": consist,
+            "/api/ai_consist/apply": consist_apply,
+            "/api/ai_view": view_set,
+            "/api/ai_sticky": sticky_toggle,
         }
 
     # ── 杂项：拓扑 / 内核 / 连接 / 更新 / 冲突清理 / 反馈 ──
