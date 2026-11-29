@@ -111,10 +111,10 @@ class ExportTest(unittest.TestCase):
 
     def test_export_passes_host_and_port(self):
         app = types.SimpleNamespace(settings=S({}), restart_kernel=lambda: True)
-        out = doctor.export(app, "www.okx.com", port=8443)
+        out = doctor.export(app, "www.example.com", port=8443)
         self.assertTrue(out["ok"])
         self.assertEqual(out["path"], "X:/diag/nd-diag-1.zip")
-        self.assertEqual(out["host"], "www.okx.com")
+        self.assertEqual(out["host"], "www.example.com")
         self.assertEqual(out["port"], 8443)
 
     def test_export_without_nd_reports_missing(self):
@@ -171,7 +171,7 @@ class ClockEtwTest(unittest.TestCase):
         self.assertEqual(out["error"]["code"], "ERR-ND-MISSING")
 
     def test_conn_passes_host_ports_timeout(self):
-        out = doctor.conn(self.app, "www.okx.com", ports=[443, 22], timeout=3.0)
+        out = doctor.conn(self.app, "www.example.com", ports=[443, 22], timeout=3.0)
         self.assertTrue(out["ok"])
         self.assertEqual(out["ports"], [443, 22])
         self.assertEqual(out["verdict"], "blackhole")
@@ -180,7 +180,7 @@ class ClockEtwTest(unittest.TestCase):
         sys.modules.pop("yuans_nd", None)
         sys.modules.pop("yuans_nd.service", None)
         doctor._SVC = None
-        out = doctor.conn(self.app, "www.okx.com")
+        out = doctor.conn(self.app, "www.example.com")
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"]["code"], "ERR-ND-MISSING")
 
@@ -214,7 +214,7 @@ class App:
             "mixed_port": 7891,
             "doctor": True,
             "doctor_actions": True,
-            "doctor_targets": ["www.okx.com", " ", "okx.com"],
+            "doctor_targets": ["www.example.com", " ", "example.com"],
         })
         self.restarted = restarted
         self.calls = 0
@@ -289,7 +289,7 @@ class DoctorTest(unittest.TestCase):
         # 宿主进程内调用，不再占端口
         self.assertFalse(v["api_enabled"])
         # 空串要去掉，别让空目标占一个探针名额
-        self.assertEqual(v["probe_targets"], ["www.okx.com", "okx.com"])
+        self.assertEqual(v["probe_targets"], ["www.example.com", "example.com"])
 
     def test_data_dir_under_host_data_dir(self):
         self.assertTrue(doctor._data_dir(self.app).endswith(os.sep + "doctor"))

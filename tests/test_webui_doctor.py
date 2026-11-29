@@ -95,7 +95,7 @@ def _install_fake_nd():
                     "asn": "AS4134", "via": "mixed-port:7891", "bad_region": True}}
 
         def hosts(self):
-            return {"ok": True, "blocks_total": 3, "trade": ["www.okx.com"], "blocks": []}
+            return {"ok": True, "blocks_total": 3, "trade": ["www.example.com"], "blocks": []}
 
         def conn(self, host, ports=None, timeout=5.0):
             return {"ok": True, "host": host, "ports": list(ports or [443]),
@@ -133,10 +133,10 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(out["doctor"]["host_version"], "9.9.9")
 
     def test_export_returns_path(self):
-        out = self.routes["/api/doctor/export"]({"host": "www.okx.com"})
+        out = self.routes["/api/doctor/export"]({"host": "www.example.com"})
         self.assertTrue(out["ok"])
         self.assertEqual(out["path"], "X:/diag/nd-diag-1.zip")
-        self.assertEqual(out["host"], "www.okx.com")
+        self.assertEqual(out["host"], "www.example.com")
         self.assertIn("doctor", out)
 
     def test_clock_route(self):
@@ -163,7 +163,7 @@ class RouteTest(unittest.TestCase):
         out = self.routes["/api/doctor/hosts"]({})
         self.assertTrue(out["ok"])
         self.assertEqual(out["blocks_total"], 3)
-        self.assertEqual(out["trade"], ["www.okx.com"])
+        self.assertEqual(out["trade"], ["www.example.com"])
         self.assertIn("doctor", out)
 
     def test_conn_route_requires_host(self):
@@ -173,7 +173,7 @@ class RouteTest(unittest.TestCase):
         self.assertIn("doctor", out)
 
     def test_conn_route_parses_ports_and_clamps_timeout(self):
-        out = self.routes["/api/doctor/conn"]({"host": "www.okx.com", "ports": "443, 22,xx", "timeout": 99})
+        out = self.routes["/api/doctor/conn"]({"host": "www.example.com", "ports": "443, 22,xx", "timeout": 99})
         self.assertTrue(out["ok"])
         self.assertEqual(out["ports"], [443, 22])
         self.assertEqual(out["verdict"], "refused")
@@ -204,7 +204,7 @@ class RouteTest(unittest.TestCase):
         self.assertIn("主机名", out["error"])
 
     def test_detail_default_port(self):
-        out = self.routes["/api/doctor/detail"]({"host": "www.okx.com"})
+        out = self.routes["/api/doctor/detail"]({"host": "www.example.com"})
         self.assertTrue(out["ok"])
         self.assertEqual(out["port"], 443)
 

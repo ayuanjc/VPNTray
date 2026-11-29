@@ -786,12 +786,12 @@ details.more > .acts{margin-top:10px}
           </div>
           <div class="zlabel">只有一个网站不通？</div>
           <div class="inrow">
-            <input class="txt" id="dgHost" placeholder="填网站地址，例如 www.okx.com" spellcheck="false" autocomplete="off">
+            <input class="txt" id="dgHost" placeholder="填网站地址，例如 example.com" spellcheck="false" autocomplete="off">
             <button class="btn" data-act="dg-detail">查这个网站</button>
           </div>
           <div class="zlabel">手上有报错信息？贴进来，按它找原因</div>
           <div style="margin-top:8px">
-            <textarea class="txt" id="dgText" rows="2" placeholder="例如：Cannot connect to host www.okx.com:443 ssl:default [None]" spellcheck="false"></textarea>
+            <textarea class="txt" id="dgText" rows="2" placeholder="例如：Cannot connect to host example.com:443 ssl:default [None]" spellcheck="false"></textarea>
           </div>
           <div class="acts" style="margin-top:8px">
             <button class="btn" data-act="dg-paste">分析这段报错</button>
@@ -990,7 +990,7 @@ details.more > .acts{margin-top:10px}
 </div>
 
 <script>
-var UI_VER = '1.4.0';
+var UI_VER = '1.4.1';
 var $ = function (s, r) { return (r || document).querySelector(s); };
 /* 隐私模式 / 组策略会禁掉 localStorage，直接访问会抛异常并中断整段脚本的执行
    （连轮询都不会启动，页面永远停在空白骨架），所以统一走这层包装，坏了就用默认值。 */
@@ -2562,11 +2562,9 @@ function renderDoctor() {
         + '<span class="t">读不到 hosts</span><span class="b">' + esc((hs.error && (hs.error.msg || hs.error.code)) || hs.error || '') + '</span></div></div>');
     } else {
       var bl = n(hs.blocks_total, 0);
-      var tr = (hs.trade || []);
-      var lv3 = tr.length ? 'bad' : (bl ? 'warn' : 'ok');
+      var lv3 = bl ? 'warn' : 'ok';
       var t3 = bl ? ('hosts 里 ' + bl + ' 条黑洞映射') : 'hosts 没有黑洞映射';
-      var b3 = tr.length ? ('交易域名被拦：' + tr.slice(0, 3).join('、') + ' —— 这些域名 DNS 完全不参与')
-        : (bl ? '如果是自己拦广告/挡授权校验，属于预期；不记得了就点「修复」里的 hosts 动作处理' : (hs.path || ''));
+      var b3 = bl ? '如果是自己拦广告/挡授权校验，属于预期；不记得了就点「修复」里的 hosts 动作处理' : (hs.path || '');
       var list3 = (hs.blocks || []).slice(0, 12).map(function (x) { return (x.names || []).join(', ') + ' → ' + x.ip; }).join('\n');
       rows.push('<div class="ndrow ' + lv3 + '"><div class="h"><span class="ndbadge ' + lv3 + '"></span>'
         + '<span class="t">' + esc(t3) + '</span><span class="b">' + esc(b3) + '</span></div>'
@@ -2809,7 +2807,7 @@ async function dgHosts() {
 async function dgConn() {
   if (DG.busy) return;
   var host = (document.getElementById("dgHost").value || "").trim();
-  if (!host) { toast("先在上面填一个连不上的域名，例如 www.okx.com", "warn"); document.getElementById("dgHost").focus(); return; }
+  if (!host) { toast("先在上面填一个连不上的域名，例如 example.com", "warn"); document.getElementById("dgHost").focus(); return; }
   DG.busy = true;
   patch("#dgNote", "正在和 " + host + " 握手（默认试 443 与 22 两个端口，每个最多 5 秒）…");
   try {

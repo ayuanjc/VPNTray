@@ -17,7 +17,7 @@ from typing import Any, Callable
 import requests
 
 from . import __version__ as _VERSION
-from . import aiaccounts, aiconsist, ai_exitmap, aisticky, autostart, campus, configgen, disguise, dnsguard, doctor, github_ops, hotspot, kernel as kernel_mod, modules as modules_mod, netguard, ocrbridge, okxguard, purity, subscription, sysproxy
+from . import aiaccounts, aiconsist, ai_exitmap, aisticky, autostart, campus, configgen, disguise, dnsguard, doctor, github_ops, hotspot, kernel as kernel_mod, modules as modules_mod, netguard, ocrbridge, purity, subscription, sysproxy
 from .api import ApiError, MihomoAPI
 from .kernel import Kernel
 from .paths import BIN, CONFIG, DELAYS, LOGS, SUB_CACHE, UI_DIR, ensure_dirs
@@ -278,8 +278,6 @@ class App:
         # 53 已经有别的软件在服务就跳过，绝不抢端口、不改系统 DNS 设置。
         if self.settings.get("dns_guard", True):
             try:
-                # 兜底转发只该转发答案，不该替投毒背书：交易域名走经代理的 DoH。
-                dnsguard.set_doh_proxy(int(self.settings.get("mixed_port", 7891) or 7891))
                 guard = dnsguard.ensure()
                 self._set(dns_running=guard.running, dns_reason=guard.reason)
                 if guard.running:
@@ -316,14 +314,6 @@ class App:
         self._set(kernel_ok=True, error="", started_at=time.time())
         self._apply_saved_selection()
         self._apply_mode(self.settings.get("mode", "rule"))
-
-        # 交易通道守护：内核已经起来了才开始探（内部还会先等 20 秒，
-        # 避开刚启动时还没测速、节点未就绪的必然误报）。
-        if self.settings.get("okx_guard", True):
-            try:
-                okxguard.start(self)
-            except Exception as e:  # noqa: BLE001
-                log.warning("交易通道守护启动失败: %s", e)
 
         # 校园网守护：默认关（没账号密码时开着只会每 30 秒刷一条「没填账号」）。
         # 开了以后掉线自动重登，登完把因为没过认证而让路的系统代理接回来。
@@ -1316,10 +1306,6 @@ class App:
             dnsguard.stop()
         except Exception as e:  # noqa: BLE001
             log.warning("停止本地 DNS 兜底失败: %s", e)
-        try:
-            okxguard.stop()
-        except Exception as e:  # noqa: BLE001
-            log.warning("停止交易通道守护失败: %s", e)
         try:
             campus.stop()
         except Exception as e:  # noqa: BLE001

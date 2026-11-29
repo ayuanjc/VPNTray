@@ -68,12 +68,6 @@ DEFAULTS: dict[str, Any] = {
     "auto_best_interval_min": 30,
     "heal": True,                   # 节点失效时自动换到可用节点
     "dns_guard": True,              # 本地 DNS 兜底：127.0.0.1:53，给 Node/c-ares 类程序用
-    # ——— 交易通道守护（okxguard，3.2.0）———
-    # 做市的程序挂了不会喊「网页打不开」，只会静默不报价或者一直 50113。
-    # 每 okx_guard_interval 秒探一次出口 IP / REST 延迟 / 行情 WS / 交易域名解析，
-    # 出问题发一条托盘通知（只读，不动节点、不动系统代理）。
-    "okx_guard": True,
-    "okx_guard_interval": 60,       # 秒；实际下限 10，太小会打爆 ip-api 免费额度
     # ——— 本地 OCR 桥（ocrbridge，3.5.0）———
     # 127.0.0.1:8791 是 DSH 的「图片 -> 文字」代理：图片在本地换成文本再进
     # DeepSeek。这个端口没人听的时候，模型调用直接 ECONNREFUSED，界面上表现
@@ -144,7 +138,7 @@ DEFAULTS: dict[str, Any] = {
     # ——— 诊断内核（yuans_nd）———
     "doctor": True,                 # 扩展页的「诊断内核」卡：懒启动，没人看就不采集
     "doctor_actions": True,         # 允许诊断页执行 safe 级动作（改系统代理等要再确认）
-    "doctor_targets": [],           # 额外主动探测的主机名，例如 ["www.okx.com"]
+    "doctor_targets": [],           # 额外主动探测的主机名，例如 ["example.com"]
 
     # ——— 其它 ———
     "log_level": "warning",
