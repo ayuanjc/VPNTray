@@ -307,7 +307,13 @@ curl -s -X POST http://127.0.0.1:7892/ai/v1/call -H "X-AI-Token: $TOKEN" \
 | `write` | 改配置、切节点 | `modules.save` `modules.delete` `scene.select` `node.select` `mode.set` `sub.*` |
 | `full` | 会断网 / 会退出的动作 | `kernel.restart` `proxy.system` `winsock` 类、`test.speed` `update.apply` `app.quit` |
 
-40 个工具，分四组：状态与清单（read）、模块与出口（write）、内核与系统（full）、网络体检与校园网（read/write/full 混合）。
+50 个工具，分四组：状态与清单（read）、模块与出口（write）、内核与系统（full）、网络体检与校园网（read/write/full 混合）。
+1.4.0 起多了一组「AI 档案」：`ai.profiles` / `ai.exitmap` / `ai.consist`（read）、
+`ai.profile.save` / `ai.profile.delete` / `ai.profile.lock` / `ai.profile.unlock` / `ai.sticky`（write）、
+`ai.exitmap.build` / `ai.consist.apply`（full，前者要跑几分钟所以标了 `long`）。
+AI 客户端能自己看到「这个账号锁在哪个出口、还能换哪几个节点、环境有没有破绽」，
+也能自己锁、自己解锁 —— 但 `locked_ip` 不接受 `ai.profile.save` 直接改，
+必须走 lock/unlock 两步，保证每次改 IP 都留一条可追溯的记录。
 超权限调用返回 `{"ok":false,"error":"「重启内核」需要 full 权限，当前上限是 write","need":"full"}`，
 不会半执行。`test.speed` / `test.purity` 是后台排队，立刻返回 `{"ok":true,"queued":true}`。
 
@@ -373,6 +379,12 @@ VPNTray/
 | `ai_api_enabled` | `true` | AI 接口总开关 |
 | `ai_api_level` | `full` | AI 权限上限 `read` / `write` / `full` |
 | `ai_api_token` | 自动生成 | AI 接口 token（32 位，重置会换新） |
+| `ai_sticky` | `true` | 出口守护：锁了 IP 的档案只允许换到同一个出口 IP 的节点 |
+| `ai_probe_interval` | `600` | AI 服务探针间隔（秒，夹在 120~3600） |
+| `ai_purity_floor` | `60` | 新建档案的默认纯净度下限 |
+| `ai_view` | `simple` | 面板视图：`simple` 卡片 / `pro` 表格 |
+| `ai_port_base` | `17891` | 每个 AI 档案一个专属代理端口的起始值 |
+| `ai_drift_alert` | `true` | 出口 IP 变了要不要弹通知 |
 | `auto_update` / `update_repo` | `true` / `ayuanjc/VPNTray` | 更新检查 |
 | `ocr_bridge` | `true` | 托盘内守护 OCR 桥（端口没人听就拉起） |
 | `ocr_bridge_port` / `ocr_bridge_dir` | `8791` / 空 | 桥的端口与目录（空 = 自动找 `server.mjs`） |
@@ -472,6 +484,156 @@ python -m pytest tests -q           # 单元测试
 ---
 
 ## 11. 更新日志
+
+### 1.4.0 — AI 出口锁定：让一个 AI 账号在服务端看起来「一直是你」
+
+> 本版同时把界面重排成六页（概览 / 节点 / 分流 / AI / 修复 / 设置），发布说明见 `release/notes-1.4.0.md`。
+
+1.3.1 解决的是「某个域名走错线路」。这一版解决另一个问题：**同一个 AI 账号在
+几天里从十几个国家的 IP 登录** —— 在服务端看来这就是共享号，轻则降智、重则封号。
+而这恰恰是代理软件默认会制造的结果：节点哪个快切哪个，出口 IP 跟着跳。
+
+真正要钉住的东西不是「节点」，是**出口 IP**
+-------------------------------------------
+
+第一版按「永久锁定某个节点」设计，很快就撞上现实：同一个机场的多条线路经常共用
+一台落地机 —— 换节点其实不换 IP，服务端眼里毫无变化，但「锁节点」会把这种完全
+安全的切换也禁掉，用户只感到「节点挂了却不让我换」。
+
+所以粘性粒度改成出口 IP：
+
+- 遍历所有节点实测真实出口，把「同一个 IP 的节点」聚成一个池（**出口画像**）
+- 锁定 = 钉住这个 IP，之后允许在同池内任意换节点，**出池即拒**
+- 节点死了在同池里热切（`heal_same_ip`），池全死了才报警
+
+四层门槛
+--------
+
+| 层 | 判定 | 数据来源 |
+| --- | --- | --- |
+| 连通 | 这个地区能不能连上服务 | `hotspot.is_blocked_region` + 服务实测 |
+| 信誉 | 出口是不是被标记成机房/Tor/滥用 | One-IP `trust_score`（1.3.x 已有 `purity.py`） |
+| 一致性 | 换节点有没有换 IP | 出口画像（新增） |
+| 自洽 | 时区/语言/中转域名跟出口国打不打架 | `disguise.py` 指纹 + `ANTHROPIC_BASE_URL` 检查 |
+
+第四层容易被忽略但最致命：出口在纽约、系统时区是 UTC+8，比「出口国家不对」
+更像异常（`vpntray/disguise.py:217`）。环境检查会把它列成「建议」，一键对齐时区
+（原值记下来，随时可还原）。
+
+新增的模块
+----------
+
+| 文件 | 职责 |
+| --- | --- |
+| `vpntray/ai_exitmap.py` | 逐节点实测出口 → 按 IP 聚类；`pool` / `ip_of` / `rank_pool` / `freshness` |
+| `vpntray/aiprobe.py` | 五态服务探针（ok / challenge / region_blocked / rate_limited / tls_blocked / unreachable）+ 带 IP 的缓存 |
+| `vpntray/aiconsist.py` | 环境自洽四项（时区 / 语言 / 字体 / 中转域名），block-warn-info 三级 |
+| `vpntray/aiaccounts.py` | 档案 CRUD、锁/解锁、池刷新、同 IP 热切、漂移日志 |
+| `vpntray/aisticky.py` | 编排层：巡检节流、漂移告警、重建时独占内核 |
+
+配置生成侧（`configgen.py`）：每个档案一个 `AI-<id>` 选择组（成员限定在锁定的
+IP 池内）+ 一个专属 mixed 端口（`ai_port_base` 起），服务域名只在「该服务只有
+一个启用档案」时才插规则 —— 两个账号同服务却插同一条规则，等于把 A 的流量送给
+B 的出口，这种情况宁可 warn 也不猜。
+
+界面
+----
+
+- **简单视图**：一张卡片一个账号 —— 「能用吗」（服务探针）、「出口锁了吗」、
+  「还能换吗」（同 IP 池里有几个节点）、「199 次漂移记录」。
+- **专业视图**：档案表（id / 组名 / 锁定 IP / 池 / 绑定节点 / 30 天漂移）、
+  出口画像表、探针明细。
+- 面板里有「新建档案 / 锁定当前出口 / 解锁 / 重建画像 / 环境检查」。
+
+![简单视图：一个账号一张卡片](docs/screens/ai-lock-simple.png)
+
+![专业视图：档案表 + 画像 + 探测明细](docs/screens/ai-lock-pro.png)
+
+> 截图来自 `tools/ui_mock.py`：它把**真实的 /api/state** 和编造的档案数据拼起来喂给
+> 面板，所以能在不影响你实际网络的情况下检查布局与渲染 —— `python tools/ui_mock.py 18792`
+
+**出口画像怎么建**（两个脚本配合，全程不碰主通道）：
+
+```bash
+python tools/exitmap_kernel.py start    # 起独立 mihomo：混合 17891 / 控制 19091，改端口、关 tun、去 listeners
+python tools/exitmap_scan.py            # 遍历主组节点 → 测出口 IP → 按 IP 聚类 → 写 data/ai_exitmap.json
+python tools/exitmap_kernel.py stop
+```
+
+为什么不在主实例上跑：App 自己的健康验证/测速也会切同一个 selector，两套流程交错，
+测出来全是半切换窗口的噪声（实测 55/55 假失败）。实测独立内核跑法：55 节点 / 38 个出口 / 116 秒 / 0 失败。
+扫描结束会自动切回扫描前的那个节点。
+> 然后开 http://127.0.0.1:18792/ 。
+
+三条硬规矩
+----------
+
+1. **画像必须独占运行**：上一版在正在用的实例上遍历节点，App 自己的「验证节点」
+   在抢同一个 selector —— 55 个节点全失败，全是假阴性。现在重建会先拿内核独占锁，
+   跑完切回原节点再放锁，并且面板上明说「这期间不要手动切节点」。
+2. **空池不建组**：`modules.py:263` 早就记过教训 —— mihomo 遇到引用不存在的组
+   直接起不来。所以池子是空的就不生成 `AI-*` 组，也不给它端口，只 warn。
+3. **探针不带凭据**：只打公开的 `/cdn-cgi/trace` 与首页，绝不拿用户 key 去试 ——
+   那等于把账号主动送进风控样本。
+
+顺手加固的两处
+--------------
+
+- `kernel.py` 启动前自检（`_polish_config`）：rules 里指向不存在策略名的一条就足以
+  让内核整份 fatal，表现出来是「所有节点全挂」。现在每次启动前把悬空策略改指主组，
+  只在内核真的会遇到问题时才写文件。
+- `subscription.py` 认得机场的软拒绝：订阅 200 但内容只有一个叫「使用的设备过多」的
+  占位节点时，直接报「订阅里没有可用节点，多半是设备数超限」，不再把垃圾写进缓存。
+
+适配市面上的机场
+----------------
+
+订阅是用户自己导入的，软件只负责「不管你从哪家机场来，都能读」。新增
+`vpntray/sublinks.py` 把**分享链接格式**的订阅翻成 mihomo 节点 —— 以前这类订阅
+直接报「订阅内容不是 YAML 字典」，而 v2rayN / Shadowrocket / NekoBox 半个世界
+都用这个格式：
+
+- 协议：`ss`（SIP002 / 旧版整串 base64 / `plugin=obfs-local` 与 v2ray-plugin）、
+  `ssr`、`vmess`（含 ws / grpc / h2 / tls）、`vless`（含 reality + 指纹）、
+  `trojan`、`hysteria2`（含 salamander 混淆）、`tuic`、`socks5`、`http`
+- 细节按真实链接来：query 键统一小写（`allowInsecure` / `allowinsecure`、
+  `serviceName` / `servicename` 两种写法都有人用，按原样取键会静默丢参数）、
+  同名节点自动加 `#2`（mihomo 遇重名拒绝加载整份配置）、坏行只计数不影响其它节点
+- **只给 proxies 不给 proxy-groups 的 YAML 也接受** —— 组本来由 `configgen` 按地区
+  重建，一半机场只给节点
+- 返回的是网页（`<html>`）时给出人话：「多半是订阅到期、链接失效，或者这个链接
+  只认某个客户端的 UA」
+- **UA 协商**：`clash.meta` → `v2rayN/6.31` → `ClashforWindows/0.20.39` 依次重试，
+  但只在「格式不对」时换 —— HTTP 404 / 超时换 UA 只是白等，**账号级软拒绝更不能换**。
+  后者是实测教训：同一个订阅在 `clash.meta` 下是 472KB YAML 全是「使用的设备过多」，
+  换到 `v2rayN` 变成 688 字节的三条分享链接（同样全是占位），再换到
+  `ClashforWindows` 返回 197KB / 3 个节点「不支持您的代理软件 / 请换用支持的代理软件 /
+  官网地址」—— 前两个 UA 被正确拒绝，第三个却「成功」了，会把好配置覆盖成 3 个假节点。
+  所以占位词表补了这三种，并把「没有可用节点」从换 UA 的理由里去掉
+- **订阅挂了自动顶上**：当前订阅拉不动（0 字节 / 软拒绝 / 网页 / 到期）时，自动试
+  列表里其它订阅（最多 2 条）并提示切到了哪一条。这条对应 2026-11 那次真实事故：
+  机场对账号做设备数软拒绝，订阅照样 200，只回一个「使用的设备过多」的假节点，
+  旧版只写了个 `sub_error`，用户对着「所有节点全挂」完全不知道该换订阅
+
+出口质量硬门槛与 IPv6
+--------------------
+
+- `ai_purity_floor`（默认 60）作用在**AI 档案组**：出口信誉分低于门槛的节点不进池。
+  三条刻意的取舍：**没测过的节点保留**（未知不等于差）；**全被剔光就整体回退**
+  （组消失＝listener 没有＝档案功能失效，宁可用低分节点）；**只影响 AI 组**，
+  普通浏览不受限。
+- **IPv6 出口不进 AI 池**：真机实测 55 个节点里有 3 个出口是 IPv6。地址族一变，
+  多数风控当成「另一台设备」，比换一个好 IP 还糟。画像会把它们标出来
+  （面板显示「N 个 IPv6 出口（不进 AI 池）」），锁到 v6 出口时建组会 warn，
+  巡检发现当前出口是 v6 会按 IP 去重提醒一次。
+
+**测试**：358 → **528 例通过**。新增 `tests/test_ai_core.py`（画像聚类/探针矩阵/环境自洽）、
+`tests/test_ai_profiles.py`（档案 CRUD/锁/热切/漂移/配置生成）、`tests/test_ai_routes.py`
+（11 条路由契约）、`tests/test_aiops_ai.py`（AI 工具注册与参数收敛）、
+`tests/test_sublinks.py`（9 种分享链接 + UA 协商）、`tests/test_ai_quality.py`
+（信誉门槛三态与 IPv6 判定）。
+
+---
 
 ### 1.3.1 — 直连白名单：让「这个网站永远直连」不再是一次性的
 
