@@ -201,7 +201,13 @@ class RouteTest(unittest.TestCase):
     def test_detail_requires_host(self):
         out = self.routes["/api/doctor/detail"]({})
         self.assertFalse(out["ok"])
-        self.assertIn("主机名", out["error"])
+        self.assertIn("网站地址", out["error"])
+
+    def test_detail_accepts_full_url(self):
+        # 1.4.3：用户手里一般是整条网址，路由先取出主机名再查
+        out = self.routes["/api/doctor/detail"]({"host": "https://www.example.com:8443/a?b=1"})
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["host"], "www.example.com")
 
     def test_detail_default_port(self):
         out = self.routes["/api/doctor/detail"]({"host": "www.example.com"})

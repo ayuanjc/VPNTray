@@ -178,5 +178,21 @@ class ChildEnvTest(unittest.TestCase):
         with mock.patch.object(ocrbridge, "child_env", return_value={}):
             self.assertIsNone(ocrbridge._spawn_env())
 
+class InstalledTest(unittest.TestCase):
+    """1.4.3：没装 ocr-router 的电脑不起守护、面板显示「未安装」，判据就是 installed()。"""
+
+    def test_true_when_server_mjs_present(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "server.mjs").write_text("// x", encoding="utf-8")
+            self.assertTrue(ocrbridge.installed(d))
+
+    def test_false_when_no_candidate_has_server_mjs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(ocrbridge, "_resolve_dir", return_value=Path(d)):
+                self.assertFalse(ocrbridge.installed(None))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

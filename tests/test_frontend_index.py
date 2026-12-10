@@ -150,5 +150,43 @@ class FrontendIATest(unittest.TestCase):
         self.assertIn("a === 'nodes-all'", self.html)
         self.assertIn('data-act="nodes-all"', self.html)
         self.assertRegex(self.html, r"if \(!on && !\(await ask\('断开连接'", "断开连接要先确认")
+class FrontendUsability143Test(unittest.TestCase):
+    """1.4.3 操作逻辑：要用户动手的事收到概览、查网站给结论和下一步、须知不再每版重弹。"""
+
+    def setUp(self) -> None:
+        self.html = INDEX.read_text(encoding="utf-8")
+
+    def test_attention_card_wired(self):
+        self.assertIn('id="attnCard"', self.html)
+        self.assertIn("function attnItems()", self.html)
+        self.assertIn("renderAttn();", self.html)
+        self.assertIn("a === 'attn'", self.html)
+        # 每个 k 都要在 attnGo 里有去处，否则按钮点了没反应
+        keys = set(re.findall(r"lv: '(?:bad|warn|info)', k: '([a-z]+)'", self.html))
+        self.assertTrue(keys)
+        body = re.search(r"function attnGo\(k\) \{([\s\S]*?)\n\}", self.html).group(1)
+        for k in keys:
+            self.assertIn("k === '" + k + "'", body, "attnGo 缺分支：" + k)
+
+    def test_site_check_offers_next_step(self):
+        self.assertIn('data-act="dg-direct"', self.html)
+        self.assertIn("a === 'dg-direct'", self.html)
+        self.assertIn('data-act="go-speed"', self.html)
+        self.assertIn("a === 'go-speed'", self.html)
+        self.assertIn('class="verdict"', self.html)
+
+    def test_agreement_not_tied_to_app_version(self):
+        self.assertNotIn("S.agreed !== S.ui", self.html)
+        self.assertIn("var AGREE_REV", self.html)
+        self.assertIn("{ version: AGREE_REV }", self.html)
+
+    def test_update_card_shows_running_version(self):
+        self.assertIn("'已是最新版本 v' + esc(S.ver || u.latest)", self.html)
+
+    def test_ocr_absent_is_not_an_error(self):
+        self.assertIn("o.installed === false", self.html)
+        self.assertIn("未安装", self.html)
+
+
 if __name__ == "__main__":
     unittest.main()

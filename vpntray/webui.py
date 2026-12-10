@@ -15,7 +15,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__ as _APP_VER
-from . import aienv, aiops, campus, disguise, dnsguard, doctor
+from . import aienv, aiops, campus, disguise, dnsguard, doctor, modules
 from .paths import ROOT, asset
 from .purity import FLAG_CC
 
@@ -23,7 +23,7 @@ log = logging.getLogger("webui")
 
 WEB_PORT_DEFAULT = 7892
 # 前端界面版本；assets/index.html 里的 UI_VER 必须一致，不一致前端会自动刷新
-UI_VER = "1.4.2"
+UI_VER = "1.4.3"
 
 # 单页面板的 CSP：脚本/样式必须放行 inline —— assets/index.html 是单文件内联
 # 页面（拆出去就得多发几个请求，而且别人正在改这个文件）；其余一律只允许自身，
@@ -167,6 +167,11 @@ def _ocr_state(app) -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001 面板不能因为一个可选组件报错
         st = {"ok": False, "reason": "%s: %s" % (type(e).__name__, e)}
     st["enabled"] = bool(app.settings.get("ocr_bridge", True))
+    # 没装 ocr-router 的电脑：面板显示「未安装」而不是红色故障
+    try:
+        st["installed"] = bool(st.get("ok")) or ocrbridge.installed(app.settings.get("ocr_bridge_dir") or None)
+    except Exception:  # noqa: BLE001
+        st["installed"] = bool(st.get("ok"))
     return st
 
 
@@ -672,8 +677,19 @@ class WebUI:
             d = str((body or {}).get("domain") or "").strip()
             if not d:
                 return {"ok": False, "error": "要填域名，例如 example.com", "domains": app.direct_list()}
+            parts = modules.split_entries(d)
+            many = getattr(app, "direct_add_many", None)
+            if len(parts) > 1 and callable(many):
+                # 一次粘了好几个：只重建一次配置，认不出的单独报出来
+                added, bad, err = many(parts)
+                msg = err or (("这些认不出：" + "、".join(bad)) if bad else "")
+                return {"ok": bool(added) and not err, "added": added, "bad": bad,
+                        "error": msg if not added else err, "note": msg if added else "",
+                        "domains": app.direct_list()}
             ok, err = app.direct_add(d)
-            return {"ok": ok, "error": err, "domains": app.direct_list()}
+            host = modules._domain(modules.extract_host(d)) or ""
+            return {"ok": ok, "error": err, "added": [host] if ok and host else [],
+                    "domains": app.direct_list()}
 
         def direct_remove(body):
             d = str((body or {}).get("domain") or "").strip()
@@ -761,7 +777,9 @@ class WebUI:
                 return {"ok": False, "error": "保存失败：%s" % e}
             port = int(app.settings.get("ocr_bridge_port", 8791) or 8791)
             msg = ""
-            if on:
+            if on and not ocrbridge.installed(app.settings.get("ocr_bridge_dir") or None):
+                msg = "这台电脑上没装 OCR 桥（ocr-router），开了也拉不起来；装好后会自动接管"
+            elif on:
                 ok, msg = ocrbridge.ensure(dir=app.settings.get("ocr_bridge_dir") or None, port=port)
                 if not ok:
                     msg = "守护已开，但这次没拉起：%s" % msg
@@ -799,9 +817,10 @@ class WebUI:
 
         def doctor_detail(body):
             b = body or {}
-            host = str(b.get("host") or "").strip()
+            # 用户手里一般是整条网址：取出主机名再查
+            host = modules.extract_host(b.get("host")) or str(b.get("host") or "").strip()
             if not host:
-                return {"ok": False, "error": "要填主机名，例如 example.com"}
+                return {"ok": False, "error": "要填网站地址，例如 example.com"}
             try:
                 port = int(b.get("port") or 443)
             except (TypeError, ValueError):

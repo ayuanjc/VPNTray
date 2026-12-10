@@ -119,6 +119,38 @@ def _domain(v: Any) -> str | None:
     return d.strip(". ") or None
 
 
+def extract_host(v: Any) -> str:
+    """从用户粘贴的东西里取主机名：整条网址、带端口、带路径、带账号都行。
+
+    为什么要做：用户遇到打不开的网站，手里通常是浏览器地址栏整条网址，
+    让他自己删成 example.com 这一步，普通用户一半会卡住或删错。
+    只取主机名，不做域名合法性判断（那是调用方的事）；IPv6 字面量返回空。
+    """
+    s = _s(v, 2048).strip("\"'<>（）() ")
+    if not s:
+        return ""
+    if "://" in s:
+        s = s.split("://", 1)[1]
+    elif s.startswith("//"):
+        s = s[2:]
+    s = re.split(r"[/?#\\]", s, maxsplit=1)[0]
+    if "@" in s:
+        s = s.rsplit("@", 1)[1]
+    if s.startswith("["):
+        return ""
+    if s.count(":") == 1:
+        s = s.split(":", 1)[0]
+    return s
+
+
+# 一次粘贴多个：空格、逗号、分号、顿号、换行都算分隔
+MULTI_SPLIT = re.compile(r"[\s,，;；、]+")
+
+
+def split_entries(text: Any) -> list[str]:
+    return [p for p in MULTI_SPLIT.split(_s(text, 20000)) if p]
+
+
 def _reserved_set(reserved: Iterable[str] | None) -> set[str]:
     """订阅里的组名集合归一成小写，供组名查重使用。
 
@@ -430,10 +462,10 @@ def _direct_write(domains: list[str]) -> dict[str, Any]:
 
 
 def direct_add(domain: Any) -> tuple[bool, str]:
-    """往白名单加一个域名（后缀匹配）。已存在视为成功，幂等。"""
-    d = _domain(domain)
+    """往白名单加一个域名（后缀匹配）。已存在视为成功，幂等。整条网址会先取出主机名。"""
+    d = _domain(extract_host(domain))
     if not d or not DOMAIN_RE.match(d):
-        return False, "域名不合法：写 example.com 或 www.example.com（不要 *、路径、端口）"
+        return False, "认不出域名：填 example.com，或者直接粘贴整条网址"
     cur = direct_domains()
     if d in cur:
         return True, ""
@@ -445,6 +477,28 @@ def direct_add(domain: Any) -> tuple[bool, str]:
         return False, f"写直连白名单失败：{e}"
     log.info("直连白名单 +%s", d)
     return True, ""
+
+
+def direct_add_many(items: Iterable[Any]) -> tuple[list[str], list[str]]:
+    """一次加多个，只写一次文件。返回 (新加入的, 认不出或超上限的原文)。已存在的不算错。"""
+    cur = direct_domains()
+    added: list[str] = []
+    bad: list[str] = []
+    for raw in items:
+        d = _domain(extract_host(raw))
+        if not d or not DOMAIN_RE.match(d):
+            bad.append(_s(raw, 80))
+            continue
+        if d in cur or d in added:
+            continue
+        if len(cur) + len(added) >= MAX_DIRECT:
+            bad.append(_s(raw, 80))
+            continue
+        added.append(d)
+    if added:
+        _direct_write(cur + added)
+        log.info("直连白名单 +%s", ", ".join(added))
+    return added, bad
 
 
 def direct_remove(domain: Any) -> tuple[bool, str]:

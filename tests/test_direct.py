@@ -58,11 +58,36 @@ class DirectModuleTest(unittest.TestCase):
         self.assertEqual(modules.direct_domains(), ["example.com"])
 
     def test_add_rejects_nonsense(self):
-        for bad in ("", "   ", "http://a.com/x", "a", "*", "a b.com"):
+        for bad in ("", "   ", "http://", "a", "*", "a b.com", "[::1]:80"):
             ok, err = modules.direct_add(bad)
             self.assertFalse(ok, bad)
             self.assertTrue(err)
         self.assertEqual(modules.direct_domains(), [])
+
+    def test_add_accepts_full_url(self):
+        # 1.4.3：浏览器地址栏整条贴进来也认（以前要用户自己删成域名，一半人卡在这）
+        ok, err = modules.direct_add("https://Portal.Example.edu.cn:8443/login?x=1#top")
+        self.assertTrue(ok, err)
+        self.assertEqual(modules.direct_domains(), ["portal.example.edu.cn"])
+
+    def test_extract_host(self):
+        cases = {
+            "https://www.a.com/x": "www.a.com",
+            "a.com:80": "a.com",
+            "//cdn.a.com/x.js": "cdn.a.com",
+            "user@b.cn/x": "b.cn",
+            "zcstzhihui.icu": "zcstzhihui.icu",
+            "[::1]:80": "",
+            "": "",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(modules.extract_host(raw), want, raw)
+
+    def test_add_many_writes_once(self):
+        added, bad = modules.direct_add_many(modules.split_entries("a.com, https://b.cn/x；nonsense a.com\nc.org"))
+        self.assertEqual(added, ["a.com", "b.cn", "c.org"])
+        self.assertEqual(bad, ["nonsense"])
+        self.assertEqual(modules.direct_domains(), ["a.com", "b.cn", "c.org"])
 
     def test_add_is_idempotent(self):
         modules.direct_add("a.example.com")
@@ -232,8 +257,30 @@ class DirectRouteTest(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn("要填域名", out["error"])
 
-    def test_add_bad_domain_reports(self):
+    def test_add_full_url_via_route(self):
         out = self.routes["/api/direct/add"]({"domain": "http://a.com/x"})
+        self.assertTrue(out["ok"], out.get("error"))
+        self.assertEqual(out["domains"], ["a.com"])
+        self.assertEqual(out["added"], ["a.com"])
+
+    def test_add_many_via_route_rebuilds_once(self):
+        seen = []
+
+        def many(items):
+            added, bad = modules.direct_add_many(items)
+            seen.append(list(added))
+            return added, bad, ""
+
+        self.ui.app.direct_add_many = many
+        out = self.routes["/api/direct/add"]({"domain": "a.com b.cn ???"})
+        self.assertTrue(out["ok"], out.get("error"))
+        self.assertEqual(out["added"], ["a.com", "b.cn"])
+        self.assertEqual(out["bad"], ["???"])
+        self.assertIn("认不出", out["note"])
+        self.assertEqual(seen, [["a.com", "b.cn"]])
+
+    def test_add_bad_domain_reports(self):
+        out = self.routes["/api/direct/add"]({"domain": "not_a_domain"})
         self.assertFalse(out["ok"])
         self.assertTrue(out["error"])
         self.assertEqual(self.calls, [])

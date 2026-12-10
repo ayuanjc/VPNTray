@@ -94,6 +94,14 @@ def _resolve_dir(hint: Any = None) -> Path:
     return Path(str(hint or DEFAULT_DIR)).expanduser()
 
 
+def installed(hint: Any = None) -> bool:
+    """这台电脑上有没有 ocr-router（某个候选目录里真有 server.mjs）。"""
+    try:
+        return (_resolve_dir(hint) / "server.mjs").is_file()
+    except OSError:
+        return False
+
+
 def health(port: int = DEFAULT_PORT) -> tuple[bool, str]:
     """GET /health。返回 (是否真的在服务, 说明/模型名)。不抛出。"""
     try:

@@ -517,6 +517,20 @@ details.more > .acts{margin-top:10px}
 .dempty{font-size:12.5px;color:var(--ink3)}
 /* 窄窗口侧栏收成 64px 时，「断开连接」别折成两行 */
 @media (max-width:860px){.power{font-size:11px;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:clip}}
+/* 概览「需要你处理」：一行一件事，右边一个按钮直接办 */
+.attn-card{margin-bottom:12px;border-color:var(--warn-soft)}
+.attn-card[hidden]{display:none}
+.attn-card.bad{border-color:var(--bad-soft)}
+.arow{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.arow:first-child{border-top:0;padding-top:2px}
+.arow .ndbadge{flex:0 0 8px}
+.arow .tx{flex:1;min-width:0}
+.arow .tx b{display:block;font-size:13.5px;font-weight:600}
+.arow .tx span{display:block;font-size:12.5px;color:var(--ink2);margin-top:2px}
+.arow .btn{flex:0 0 auto}
+/* 查网站的结论：一句人话 + 能直接点的下一步 */
+.verdict{margin-top:8px;padding:10px 12px;border-radius:9px;background:var(--surface2);font-size:13px;line-height:1.7}
+.verdict .acts{margin-top:8px}
 /* AI 档案：简单视图两列卡片 */
 .ascards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:4px}
 .ascards > div{margin-top:0 !important;background:var(--surface2)}
@@ -614,6 +628,11 @@ details.more > .acts{margin-top:10px}
           <div class="ts">活动连接</div>
         </div>
       </div>
+
+      <section class="card attn-card" id="attnCard" hidden>
+        <h2>需要你处理<span class="hint" id="attnHint"></span></h2>
+        <div class="attn" id="attn"></div>
+      </section>
 
       <section class="card probs-card">
         <h2>遇到问题了？<span class="hint">点一下，直接带你去解决</span></h2>
@@ -722,7 +741,7 @@ details.more > .acts{margin-top:10px}
         <h2>直连白名单<span class="hint">订阅更新、升级都不会丢</span></h2>
         <p class="sub">某个网站被分到海外节点反而打不开、或者变慢：把它加进来，以后永远直连。</p>
         <div class="inrow">
-          <input class="txt" id="dctHost" placeholder="example.com（只填域名）" spellcheck="false" autocomplete="off">
+          <input class="txt" id="dctHost" placeholder="example.com，或直接粘贴整条网址；多个用空格隔开" spellcheck="false" autocomplete="off">
           <button class="btn primary" data-act="dct-add">设为直连</button>
         </div>
         <div id="dctList" class="ndlist"></div>
@@ -990,7 +1009,7 @@ details.more > .acts{margin-top:10px}
 </div>
 
 <script>
-var UI_VER = '1.4.2';
+var UI_VER = '1.4.3';
 var $ = function (s, r) { return (r || document).querySelector(s); };
 /* 隐私模式 / 组策略会禁掉 localStorage，直接访问会抛异常并中断整段脚本的执行
    （连轮询都不会启动，页面永远停在空白骨架），所以统一走这层包装，坏了就用默认值。 */
@@ -1283,7 +1302,7 @@ function setView(v) {
   for (i = 0; i < btns.length; i += 1) btns[i].classList.toggle('on', btns[i].dataset.view === v);
   $('#pageTitle').textContent = TITLES[v][0];
   $('#pageSub').textContent = TITLES[v][1];
-  if (S) renderView(v);
+  if (S) { renderTop(); renderView(v); }
 }
 
 /* ───── 顶栏 / 侧栏状态 ───── */
@@ -1322,17 +1341,139 @@ function renderTop() {
 
   var b = '', warn = false;
   if (S.error) { b = S.error; }
-  else if (S.conflict && Object.keys(S.conflict).length) { b = '检测到其他代理软件占用了系统设置，可能与本程序冲突。'; warn = true; }
+  // 概览页的「需要你处理」里已经有这条并带清理按钮，横幅就不再重复说一遍
+  else if (S.conflict && Object.keys(S.conflict).length && VIEW !== 'home') { b = '检测到其他代理软件占用了系统设置，可能与本程序冲突。到概览页一键清理。'; warn = true; }
   var ban = $('#banner');
   if (b) { $('#bannerText').textContent = b; ban.className = 'banner' + (warn ? ' warn' : ''); ban.hidden = false; }
   else ban.hidden = true;
 
   var nn = $('#navNodes');
   if (nn) nn.textContent = S.nodes ? String(S.nodes.length) : '';
-  if (S.agreed !== S.ui) $('#agree').hidden = false; else $('#agree').hidden = true;
+  $('#agree').hidden = !agreeNeeded();
 }
 
 /* ───── 概览 ───── */
+/* ───── 需要你处理（1.4.3）─────
+   以前这些信号散在各页：订阅失败在节点页角落、OCR 桥红点在设置页、AI 组只剩一个节点
+   只在日志里。普通用户不会挨页巡查，所以把「要你动手」的收到概览最上面，每条带一个按钮。
+   只放能据此行动的事；纯状态（模式、端口）不进来。 */
+var CC_NAME = { US: '美国', JP: '日本', KR: '韩国', GB: '英国', DE: '德国', NL: '荷兰', SG: '新加坡', TW: '台湾', HK: '香港', FR: '法国', CA: '加拿大', AU: '澳大利亚' };
+function attnItems() {
+  var out = [];
+  if (!S) return out;
+  var sub = S.sub || {};
+  var list = sub.list || [];
+  var nodes = S.nodes || [];
+  if (!list.length) {
+    out.push({ lv: 'bad', k: 'nosub', t: '还没有订阅', d: '把机场给你的订阅链接粘进来，节点才会出现', b: '去添加' });
+  } else if (!S.kernel_ok && !S.busy) {
+    out.push({ lv: 'bad', k: 'kernel', t: '代理现在没在运行', d: S.error || '内核没起来，走代理的网站都打不开', b: '一键体检' });
+  }
+  if (sub.error) out.push({ lv: 'warn', k: 'subs', t: '订阅更新失败', d: String(sub.error).slice(0, 120), b: '去看看' });
+  var act = null, i;
+  for (i = 0; i < list.length; i += 1) if (list[i].active) { act = list[i]; break; }
+  if (act && act.traffic_left_gb != null && act.traffic_left_gb < 5) {
+    out.push({ lv: 'warn', k: 'subs', t: '订阅流量快用完了', d: '「' + (act.name || '当前订阅') + '」只剩 ' + fixed(act.traffic_left_gb, 1) + ' GB，用完就断网', b: '去看看' });
+  }
+  if (act && act.days_left != null && act.days_left <= 7) {
+    out.push({ lv: act.days_left <= 2 ? 'bad' : 'warn', k: 'subs', t: '订阅快到期了', d: '「' + (act.name || '当前订阅') + '」还剩 ' + n(act.days_left) + ' 天', b: '去看看' });
+  }
+  if (S.kernel_ok && S.delay_error) out.push({ lv: 'warn', k: 'retest', t: '测速失败', d: String(S.delay_error).slice(0, 120), b: '重新测速' });
+  var cur = null;
+  for (i = 0; i < nodes.length; i += 1) if (nodes[i].name === S.current) { cur = nodes[i]; break; }
+  var tested = nodes.filter(function (x) { return x.delay != null && x.delay > 0; }).length;
+  if (S.kernel_ok && cur && tested && !S.probing && (cur.delay == null || cur.delay <= 0)) {
+    out.push({ lv: 'warn', k: 'best', t: '当前节点这次没测通', d: '「' + plain(cur.name) + '」可能不能用了，换到最快的那个就好', b: '换到最快' });
+  }
+  if (S.conflict && Object.keys(S.conflict).length) {
+    out.push({ lv: 'warn', k: 'conflict', t: '别的代理软件抢了系统设置', d: '两个代理同时开会互相覆盖，经常时好时坏', b: '扫描并清理' });
+  }
+  var ai = S.ai || {};
+  if (ai.enabled && n(ai.members) < 2) {
+    var regs = (ai.recommended || []).map(function (c) { return CC_NAME[c] || c; }).join(' / ');
+    out.push({ lv: 'warn', k: 'ai', t: 'AI 通道只有 ' + n(ai.members) + ' 个可用节点', d: '它不通时没有备选，会一直报「出口地区不受支持」。AI 只挑' + (regs || '海外') + '的节点，换个这些地区节点多的订阅', b: '去 AI 页' });
+  }
+  var acc = S.ai_accounts || {};
+  var locked = (acc.profiles || []).filter(function (p) { return p.locked; }).length;
+  if (locked && acc.exitmap && acc.exitmap.stale && !acc.building) {
+    out.push({ lv: 'info', k: 'ai', t: 'AI 出口画像过期了', d: '机场可能换过落地机，锁定的账号建议重建一次画像（约 2 分钟）', b: '去 AI 页' });
+  }
+  var o = S.ocr || {};
+  if (o.enabled !== false && o.installed && !o.ok) {
+    out.push({ lv: 'warn', k: 'ocr', t: 'OCR 桥没起来', d: 'AI 面板发图片时会报「模型不可用」', b: '重启桥' });
+  }
+  var cp = S.campus || {};
+  if (cp.enabled && cp.online === false) {
+    out.push({ lv: 'warn', k: 'campus', t: '校园网掉线了', d: cp.error ? String(cp.error).slice(0, 100) : '自动重登还没成功', b: '立即登录' });
+  }
+  if (S.mode === 'global') {
+    out.push({ lv: 'info', k: 'rule', t: '现在是全局模式', d: '所有流量走同一个出口，国内网站也绕出去，分流和直连白名单都不生效', b: '切回规则' });
+  }
+  var u = S.update || {};
+  if (u.has_update && !u.installing) {
+    out.push({ lv: 'info', k: 'update', t: '有新版本 v' + (u.latest || ''), d: '点一下下载安装，程序会自动重启', b: '去更新' });
+  }
+  var rank = { bad: 0, warn: 1, info: 2 };
+  out.sort(function (a, b) { return rank[a.lv] - rank[b.lv]; });
+  return out;
+}
+function renderAttn() {
+  var items = attnItems();
+  var card = $('#attnCard');
+  if (!card) return;
+  card.hidden = !items.length;
+  card.classList.toggle('bad', items.some(function (x) { return x.lv === 'bad'; }));
+  $('#attnHint').textContent = items.length > 1 ? items.length + ' 件' : '';
+  patch('#attn', items.map(function (x) {
+    return '<div class="arow"><span class="ndbadge ' + x.lv + '"></span>'
+      + '<div class="tx"><b>' + esc(x.t) + '</b><span>' + esc(x.d) + '</span></div>'
+      + '<button class="btn sm' + (x.lv === 'bad' ? ' primary' : '') + '" data-act="attn" data-k="' + esc(x.k) + '">' + esc(x.b) + '</button></div>';
+  }).join(''));
+}
+function focusLater(sel) {
+  setTimeout(function () {
+    var el = $(sel);
+    if (!el) return;
+    if (el.scrollIntoView) el.scrollIntoView({ block: 'center' });
+    if (el.focus) el.focus();
+  }, 60);
+}
+function attnGo(k) {
+  if (k === 'nosub') { setView('speed'); focusLater('#subUrl'); }
+  else if (k === 'kernel') goProblem('offline');
+  else if (k === 'subs') { setView('speed'); focusLater('#subs'); }
+  else if (k === 'retest') { var t = $('#btnTest'); if (t) t.click(); }
+  else if (k === 'best') { var bb = $('#btnBest'); if (bb) bb.click(); }
+  else if (k === 'conflict') {
+    setView('fix');
+    var more = document.querySelector('#view-fix details.more');
+    if (more) more.open = true;
+    var sc = $('#btnScan'); if (sc) sc.click();
+    focusLater('#ngNote');
+  }
+  else if (k === 'ai') setView('ai');
+  else if (k === 'ocr') ocrRestart();
+  else if (k === 'campus') cpLogin();
+  else if (k === 'rule') {
+    api('/api/mode', { mode: 'rule' }, { timeout: API_SLOW }).then(function (r) {
+      if (r && r.ok) { toast('已切回规则模式', 'good'); refresh(); }
+      else toast((r && r.error) || '切换失败', 'bad');
+    });
+  }
+  else if (k === 'update') { setView('settings'); focusLater('#upd'); }
+}
+
+/* 以前 agreed 存的是程序版本号，每发一个小版本（1.4.1 → 1.4.2）都要重新点「同意」。
+   改成须知自己的修订号：只有须知文字改了才再问。改须知时把 AGREE_REV 往上加一。
+   旧版本存的是「1.4.1」这类版本号，等同于同意过 r1。 */
+var AGREE_REV = 'r1';
+function agreeNeeded() {
+  var a = String((S && S.agreed) || '');
+  if (!a) return true;
+  if (a === AGREE_REV) return false;
+  return !(AGREE_REV === 'r1' && /^\d+\.\d+/.test(a));
+}
+
 function renderHome() {
   var nodes = (S && S.nodes) || [];
   var cur = S.current || '';
@@ -1384,6 +1525,7 @@ function renderHome() {
   if (S.delay_error) note = '延迟刷新失败：' + S.delay_error + (S.delay_ts ? '（显示的是 ' + ago(S.delay_ts) + '的结果）' : '');
   else if (S.progress && S.progress.kind) note = '正在执行：' + pctOf(S.progress) + '%' + (S.progress.text ? ' · ' + S.progress.text : '');
   patch('#homeNote', note ? '<span class="' + (S.delay_error ? '' : 'dim') + '">' + esc(note) + '</span>' : '');
+  renderAttn();
 }
 
 /* ───── 节点 ───── */
@@ -1978,6 +2120,19 @@ function renderOcr() {
   var o = (S && S.ocr) || {};
   var pills = [];
   var on = o.enabled !== false;
+  var absent = !o.ok && o.installed === false;
+  var rb = document.querySelector('[data-act="ocr-restart"]');
+  if (rb) rb.disabled = absent;
+  if (absent) {
+    patch('#ocrPills', '<span class="gp">未安装</span>');
+    patch('#ocrNote', '<span class="dim">这台电脑上没装 OCR 桥（ocr-router）。用不到就不用管，它不影响代理。</span>');
+    $('#ocrHint').textContent = '';
+    var sw0 = $('#ocrOn');
+    if (sw0 && document.activeElement !== sw0) { sw0.checked = false; sw0.disabled = true; }
+    return;
+  }
+  var sw1 = $('#ocrOn');
+  if (sw1) sw1.disabled = false;
   pills.push('<span class="gp ' + (o.ok ? 'ok' : (on ? 'bad' : '')) + '" title="' + esc(o.reason || '') + '">'
     + (o.ok ? '桥在服务' : (on ? '没起来' : '已关闭')) + '</span>');
   if (o.port) pills.push('<span class="gp">127.0.0.1:' + esc(o.port) + '</span>');
@@ -2131,6 +2286,11 @@ function renderAI() {
   h += '<div class="l"><span class="k">地区</span><span class="v dim">' + esc(bits.join(' · ') || '—') + '</span></div>';
   h += '</div>';
   h += '<div style="margin-top:10px"><select class="sel" id="aiNode" style="width:100%"' + (on ? '' : ' disabled') + '>' + nodeOptions(a.node) + '</select></div>';
+  if (on && n(a.members) < 2) {
+    var rg = (a.recommended || []).map(function (c) { return CC_NAME[c] || c; }).join(' / ');
+    h += '<div class="note badc">只有 ' + n(a.members) + ' 个候选节点：它不通时没有备选，会反复报「出口地区不受支持」。'
+      + 'AI 只挑' + esc(rg || '海外') + '的节点，换个这些地区节点多的订阅，或者在上面手动指定一个。</div>';
+  }
   if (a.tz_bad) h += '<div class="note" style="color:#e6c88a">' + esc(a.tz_msg || '系统时区与出口时区不一致，可能被识别。') + '</div>';
   else h += '<div class="note dim">覆盖 ' + n(a.domains) + ' 个 AI 域名 · ' + n(a.members) + ' 个候选节点 · 出口不随主组切换</div>';
   h += '<div class="acts" style="margin-top:12px">'
@@ -2420,7 +2580,7 @@ function renderSettings() {
        + '<div class="acts" style="margin-top:10px"><input class="txt" id="updRepo" placeholder="' + esc(S.update_repo || 'owner/name') + '" value="' + esc(S.update_repo || '') + '" style="flex:1;min-width:180px" autocomplete="off" spellcheck="false">'
        + '<button class="btn primary" data-act="update-fixrepo">保存并重查</button></div>';
   }
-  else if (u.ok) h = '已是最新版本 v' + esc(u.latest || S.ver) + (u.checked_at ? ' · ' + ago(u.checked_at) + '检查' : '');
+  else if (u.ok) h = '已是最新版本 v' + esc(S.ver || u.latest) + (u.checked_at ? ' · ' + ago(u.checked_at) + '检查' : '');
   else h = '尚未检查更新';
   patch('#upd', h);
   // 装在 Program Files 这类不能写的地方时，data 目录会退到 %LOCALAPPDATA%：
@@ -2624,9 +2784,28 @@ function renderDoctor() {
       return n(h.hop, 0) + '. ' + (h.ip || '*') + (h.ms != null ? ' · ' + h.ms + 'ms' : '') + (h.note ? ' · ' + h.note : '');
     }).join('\n');
     var tcp = dt.tcp || {};
-    rows.push('<div class="ndrow info"><div class="h"><span class="ndbadge info"></span>'
+    var dnsOk = (dt.dns || []).some(function (x) { return x.ok && (x.ips || []).length; });
+    var poison = (dt.dns || []).some(function (x) { return x.poison; });
+    var inDirect = ((S && S.direct && S.direct.domains) || []).some(function (d) {
+      var hh = String(dt.host || '').toLowerCase();
+      return hh === d || hh.slice(-(d.length + 1)) === '.' + d;
+    });
+    var vlv, vtx;
+    if (!dnsOk) { vlv = 'bad'; vtx = '解析不出这个网站的地址：网址可能写错了，或者 DNS 被干扰。先点上面的「一键体检」。'; }
+    else if (poison) { vlv = 'bad'; vtx = '有 DNS 把它解析到了黑洞地址（被污染）。先跑「一键体检」看 DNS 那一项，设为直连解决不了这种。'; }
+    else if (tcp.ok) { vlv = 'ok'; vtx = '这个网站本身连得上' + (tcp.ms != null ? '（' + tcp.ms + ' ms）' : '') + '。浏览器里还是打不开的话，多半是走错了出口：国内网站点「设为直连」，国外网站换一个节点再试。'; }
+    else { vlv = 'warn'; vtx = '地址解析正常，但连不上：可能网站屏蔽了当前出口，也可能网站自己挂了。国内网站试试「设为直连」，国外网站换一个节点再查一次。'; }
+    var vacts = '';
+    if (dnsOk && !poison) {
+      vacts = '<div class="acts">'
+        + (inDirect ? '<span class="gp ok">已在直连白名单</span>'
+          : '<button class="btn sm primary" data-act="dg-direct" data-d="' + esc(dt.host || '') + '">设为直连</button>')
+        + '<button class="btn sm" data-act="go-speed">去换节点</button></div>';
+    }
+    rows.push('<div class="ndrow ' + vlv + '"><div class="h"><span class="ndbadge ' + vlv + '"></span>'
       + '<span class="t">' + esc(dt.host || '') + ':' + n(dt.port, 443) + '</span>'
       + '<span class="b">' + (tcp.ok ? 'TCP 连得上' + (tcp.ms != null ? ' · ' + tcp.ms + 'ms' : '') : 'TCP 连不上') + '</span></div>'
+      + '<div class="verdict">' + esc(vtx) + vacts + '</div>'
       + '<details><summary>DNS 分路</summary><pre>' + esc(dns || '没取到') + '</pre></details>'
       + '<details><summary>逐跳</summary><pre>' + esc(hops || '没取到') + '</pre></details></div>');
   }
@@ -2731,7 +2910,7 @@ async function dgPaste() {
 async function dgDetail() {
   var h = $('#dgHost');
   var host = h ? h.value.trim() : '';
-  if (!host) { toast('先填主机名', 'bad'); return; }
+  if (!host) { toast('先填网站地址', 'bad'); return; }
   if (DG.busy) return;
   DG.busy = true;
   patch('#dgNote', '正在查 ' + host + '：DNS 分路 + 逐跳 …');
@@ -2933,22 +3112,25 @@ function dctNote(txt, bad) {
   el.className = 'note' + (bad ? ' bad' : '');
 }
 
-async function dctAdd() {
+// from：修复页「查这个网站」结果里的「设为直连」直接传主机名进来，不经过输入框
+async function dctAdd(from) {
   var el = document.getElementById('dctHost');
-  var d = el ? String(el.value || '').trim() : '';
-  if (!d) { toast('先填域名，例如 example.com', 'bad'); if (el) el.focus(); return; }
+  var d = from ? String(from) : (el ? String(el.value || '').trim() : '');
+  if (!d) { toast('先填网址或域名，例如 example.com', 'bad'); if (el) el.focus(); return; }
   dctNote('正在写入并重建配置…');
   var r = await api('/api/direct/add', { domain: d }, { timeout: API_SLOW });
   if (!r || !r.ok) {
     dctNote((r && r.error) || '加不进去', true);
-    toast('没加上，看提示', 'bad');
+    toast((r && r.error) || '没加上', 'bad');
     return;
   }
-  if (el) el.value = '';
+  if (el && !from) el.value = '';
   S.direct = { domains: r.domains || [] };
   renderDirect();
-  dctNote('已加入直连：' + d + '（配置已重建，从下一条连接开始生效）');
-  toast('已设为直连：' + d, 'ok');
+  if (from) renderDoctor();
+  var got = (r.added && r.added.length) ? r.added.join('、') : d;
+  dctNote('已加入直连：' + got + '（从下一条连接开始生效）' + (r.note ? '。' + r.note : ''), !!r.note);
+  toast('已设为直连：' + got, 'good');
 }
 
 async function dctDel(d) {
@@ -3245,6 +3427,9 @@ document.addEventListener('click', function (e) {
   else if (a === 'dg-fix') dgFix(el.dataset.a, !!el.dataset.el);
   else if (a === 'dg-undo') dgUndo(el.dataset.r);
   else if (a === 'dct-add') dctAdd();
+  else if (a === 'attn') attnGo(el.dataset.k || '');
+  else if (a === 'dg-direct') dctAdd(el.dataset.d || '');
+  else if (a === 'go-speed') setView('speed');
   else if (a === 'dct-del') dctDel(el.dataset.d);
   else if (a === 'go-offline') goProblem('offline');
   else if (a === 'go-site') goProblem('site');
@@ -3525,7 +3710,7 @@ $('#fbSend').addEventListener('click', async function () {
   if (r.ok) { $('#fbTitle').value = ''; $('#fbDetail').value = ''; }
 });
 $('#agreeOk').addEventListener('click', async function () {
-  await api('/api/agree', { version: (S && S.ui) || UI_VER });
+  await api('/api/agree', { version: AGREE_REV });
   $('#agree').hidden = true;
   refresh();
 });

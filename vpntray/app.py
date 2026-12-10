@@ -330,9 +330,13 @@ class App:
         # 127.0.0.1:8791 换成文字。那个 node 进程和本程序没关系，但它死掉时
         # 症状是「模型不可用」——用户会以为是节点问题。端口没人听就拉起来，
         # 之后交给自检线程；没装 ocr-router 的机器只留一条日志，不算故障。
-        if self.settings.get("ocr_bridge", True):
+        _ob_dir = str(self.settings.get("ocr_bridge_dir") or "") or None
+        if self.settings.get("ocr_bridge", True) and not ocrbridge.installed(_ob_dir):
+            # 绝大多数用户的电脑上根本没有 ocr-router：不起守护线程，也不算故障，
+            # 面板上显示「未安装」。以前这里照样起守护，日志一小时一条「未启动」。
+            log.info("OCR 桥：这台电脑没装 ocr-router，跳过守护（用不到可以不管）")
+        elif self.settings.get("ocr_bridge", True):
             try:
-                _ob_dir = str(self.settings.get("ocr_bridge_dir") or "") or None
                 _ob_port = int(self.settings.get("ocr_bridge_port", 8791) or 8791)
                 _ob_ok, _ob_why = ocrbridge.ensure(dir=_ob_dir, port=_ob_port)
                 self._set(ocr_bridge_ok=_ob_ok, ocr_bridge_reason=_ob_why)
@@ -953,8 +957,16 @@ class App:
         # 重复添加不重建配置：白名单没变，重建只会白白 reload 一次内核
         if len(self.direct_list()) == before:
             return True, ""
-        d = modules_mod._domain(domain) or ""
+        d = modules_mod._domain(modules_mod.extract_host(domain)) or ""
         return self._rebuild_from_modules(f"已设为直连：{d}")
+
+    def direct_add_many(self, items: list[Any]) -> tuple[list[str], list[str], str]:
+        """一次粘贴多个域名 / 网址：只重建一次配置。返回 (新加入, 认不出, 重建错误)。"""
+        added, bad = modules_mod.direct_add_many(items)
+        if not added:
+            return added, bad, ""
+        ok, err = self._rebuild_from_modules("已设为直连：" + "、".join(added))
+        return added, bad, ("" if ok else err)
 
     def direct_remove(self, domain: Any) -> tuple[bool, str]:
         ok, err = modules_mod.direct_remove(domain)
