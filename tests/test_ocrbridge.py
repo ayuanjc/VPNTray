@@ -196,3 +196,55 @@ class InstalledTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class StartSpawnPath(unittest.TestCase):
+    """1.3.0 起 child_env / _spawn_env 被插进 start() 中间，拉起 node 的那段变成
+    _spawn_env 里 return 之后的死代码：桥没在跑时 start() 返回 None，app 启动时
+    「_ob_ok, _ob_why = ensure(...)」直接抛 cannot unpack，守护线程从没起来过。
+    以前的测试都把 start 整个 mock 掉了，所以一直没发现。这里走真实的 start()。"""
+
+    def setUp(self) -> None:
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        (self.d / "server.mjs").write_text("// stub", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _run(self, health_seq):
+        calls = iter(health_seq)
+        proc = mock.Mock(pid=4242)
+        with mock.patch.object(ocrbridge, "health", side_effect=lambda port=None: next(calls)), \
+             mock.patch.object(ocrbridge.shutil, "which", return_value=r"C:\node\node.exe"), \
+             mock.patch.object(ocrbridge.subprocess, "Popen", return_value=proc) as popen, \
+             mock.patch.object(ocrbridge.time, "sleep", return_value=None):
+            res = ocrbridge.start(dir=str(self.d), port=8791)
+        return res, popen
+
+    def test_spawns_node_when_not_running(self):
+        res, popen = self._run([(False, "refused"), (True, "qwen-ocr")])
+        self.assertEqual(res, (True, "qwen-ocr"))
+        popen.assert_called_once()
+        args, kw = popen.call_args
+        self.assertEqual(args[0][1], str(self.d / "server.mjs"))
+        self.assertEqual(kw["cwd"], str(self.d))
+        # 拉起时摘掉代理变量（上游是国内 API，走 7891 会在 TLS 握手被断）
+        self.assertNotIn("HTTPS_PROXY", kw["env"] or {})
+
+    def test_returns_tuple_when_never_ready(self):
+        with mock.patch.object(ocrbridge, "START_WAIT", 0.0):
+            res, popen = self._run([(False, "refused")] + [(False, "timed out")] * 50)
+        popen.assert_called_once()
+        self.assertIsInstance(res, tuple)
+        self.assertFalse(res[0])
+        self.assertIn("未就绪", res[1])
+
+    def test_ensure_always_unpackable(self):
+        # app.py 写的是 `_ob_ok, _ob_why = ocrbridge.ensure(...)`
+        with mock.patch.object(ocrbridge, "health", return_value=(False, "refused")), \
+             mock.patch.object(ocrbridge.shutil, "which", return_value=None):
+            ok, why = ocrbridge.ensure(dir=str(self.d), port=8791)
+        self.assertFalse(ok)
+        self.assertIn("node", why)

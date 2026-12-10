@@ -145,6 +145,34 @@ def status() -> dict[str, Any]:
     return out
 
 
+def child_env(base: Any = None) -> dict[str, str]:
+    """给 node 子进程的环境：摘掉代理变量，NO_PROXY 里补上上游域名。
+
+    不动其它变量（PATH、OCR_ROUTER_HOME、用户自定义的都照传）；不抛异常，
+    取不到环境就返回空 dict 由 Popen 用默认值。
+    """
+    try:
+        env = dict(os.environ if base is None else base)
+    except Exception:  # noqa: BLE001
+        return {}
+    for k in PROXY_VARS:
+        env.pop(k, None)
+    keep = [x.strip() for x in str(env.get("NO_PROXY") or env.get("no_proxy") or "").split(",") if x.strip()]
+    for h in BYPASS_HOSTS:
+        if h not in keep:
+            keep.append(h)
+    if keep:
+        env["NO_PROXY"] = ",".join(keep)
+        env.pop("no_proxy", None)
+    return env
+
+
+def _spawn_env() -> dict[str, str]:
+    """Popen 用：找不到就退回 None（继承当前进程环境）。"""
+    env = child_env()
+    return env or None  # type: ignore[return-value]
+
+
 def start(*, dir: Any = None, port: int = DEFAULT_PORT) -> tuple[bool, str]:
     """确保端口有人服务。已经活着就直接返回。不抛出。"""
     port = int(port or DEFAULT_PORT)
@@ -182,32 +210,6 @@ def start(*, dir: Any = None, port: int = DEFAULT_PORT) -> tuple[bool, str]:
         _warn_once(msg)
         return False, msg
 
-def child_env(base: Any = None) -> dict[str, str]:
-    """给 node 子进程的环境：摘掉代理变量，NO_PROXY 里补上上游域名。
-
-    不动其它变量（PATH、OCR_ROUTER_HOME、用户自定义的都照传）；不抛异常，
-    取不到环境就返回空 dict 由 Popen 用默认值。
-    """
-    try:
-        env = dict(os.environ if base is None else base)
-    except Exception:  # noqa: BLE001
-        return {}
-    for k in PROXY_VARS:
-        env.pop(k, None)
-    keep = [x.strip() for x in str(env.get("NO_PROXY") or env.get("no_proxy") or "").split(",") if x.strip()]
-    for h in BYPASS_HOSTS:
-        if h not in keep:
-            keep.append(h)
-    if keep:
-        env["NO_PROXY"] = ",".join(keep)
-        env.pop("no_proxy", None)
-    return env
-
-
-def _spawn_env() -> dict[str, str]:
-    """Popen 用：找不到就退回 None（继承当前进程环境）。"""
-    env = child_env()
-    return env or None  # type: ignore[return-value]
     try:
         proc = subprocess.Popen(
             [node, str(server)],
