@@ -188,5 +188,47 @@ class FrontendUsability143Test(unittest.TestCase):
         self.assertIn("未安装", self.html)
 
 
+class FrontendVisual15Test(unittest.TestCase):
+    """1.5 视觉重做：概览先回答「连上没有、走哪个节点」，开关就在旁边；样式表只有一层。"""
+
+    def setUp(self) -> None:
+        self.html = INDEX.read_text(encoding="utf-8")
+        self.css = self.html[self.html.index("<style>"):self.html.index("</style>")]
+
+    def test_connection_card_on_home(self):
+        home = self.html[self.html.index('id="view-home"'):self.html.index('id="view-speed"')]
+        for i in ('id="connCard"', 'id="connState"', 'id="connDesc"', 'id="heroPower"', 'id="curName"', 'id="curCC"', 'id="spark"'):
+            self.assertIn(i, home, "概览缺 " + i)
+        # 连接卡要在指标和「需要你处理」前面：第一眼先看到它
+        self.assertLess(home.index('id="connCard"'), home.index('class="hero"'))
+        self.assertLess(home.index('id="connCard"'), home.index('id="attnCard"'))
+        self.assertIn("renderConn();", self.html)
+
+    def test_hero_power_shares_confirm(self):
+        # 概览的「断开」和侧栏的「断开连接」走同一段逻辑，同样要先确认
+        self.assertIn("t.closest('#btnPower, #heroPower')", self.html)
+        self.assertNotIn("t.closest('#btnPower').dataset.on", self.html)
+
+    def test_speed_history_sampled_every_poll(self):
+        top = re.search(r"function renderTop\(\) \{([\s\S]*?)\n\}", self.html).group(1)
+        self.assertIn("sparkPush(S.traffic);", top, "速率采样要放在每次轮询都跑的 renderTop 里")
+        self.assertIn("sparkDraw();", self.html)
+
+    def test_single_stylesheet_layer(self):
+        # 以前 :root 之后又叠了「1.4.0 界面整理」一层覆盖；现在每个变量只定义一套（浅 / 深 / 跟随系统深）
+        self.assertEqual(self.css.count(":root{"), 1)
+        self.assertNotIn("1.4.0 界面整理", self.css)
+        self.assertEqual(len(re.findall(r"(?m)^\.btn\{", self.css)), 1, ".btn 基础样式只该写一次")
+
+    def test_no_hardcoded_light_yellow(self):
+        # #e6c88a 只在深色底上看得清，浅色主题下几乎看不见
+        self.assertNotIn("#e6c88a", self.html)
+
+    def test_hidden_not_overridden(self):
+        # 自己写了 display 的元素要补 [hidden]，不然 hidden 属性失效
+        for sel in (".banner[hidden]", ".attn-card[hidden]", ".modal[hidden]", ".pbar[hidden]", ".cc[hidden]"):
+            self.assertIn(sel + "{display:none}", self.css)
+
+
 if __name__ == "__main__":
     unittest.main()
