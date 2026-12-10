@@ -63,6 +63,21 @@ _state: dict[str, Any] = {
 _watch: threading.Thread | None = None
 _watch_stop = threading.Event()
 
+# 缺 server.mjs / 没装 node 属于「这台机器不会自己好了」的情况：自检每分钟试一次
+# 会把同一句话刷几百遍，日志就没法看了。同一条原因一小时只说一次。
+WARN_EVERY = 3600.0
+_warn_at: dict[str, float] = {}
+
+
+def _warn_once(msg: str) -> None:
+    """同一原因不重复刷屏；换了原因立刻说，隔一小时再说一次。"""
+    now = time.time()
+    if now - (_warn_at.get(msg) or 0.0) < WARN_EVERY:
+        log.debug("OCR 桥仍未就绪：%s", msg)
+        return
+    _warn_at[msg] = now
+    log.warning("OCR 桥未启动：%s", msg)
+
 
 def _resolve_dir(hint: Any = None) -> Path:
     """找一个真带 server.mjs 的目录；都不成立就返回提示值，调用方会拒绝启动。"""
@@ -137,7 +152,7 @@ def start(*, dir: Any = None, port: int = DEFAULT_PORT) -> tuple[bool, str]:
         msg = "找不到 server.mjs：%s" % d
         with _lock:
             _state.update({"ok": False, "reason": msg, "checked_at": time.time(), "dir": str(d), "port": port})
-        log.warning("OCR 桥未启动：%s", msg)
+        _warn_once(msg)
         return False, msg
 
     node = shutil.which("node") or shutil.which("node.exe")
@@ -145,7 +160,7 @@ def start(*, dir: Any = None, port: int = DEFAULT_PORT) -> tuple[bool, str]:
         msg = "PATH 里没有 node，无法拉起 OCR 桥"
         with _lock:
             _state.update({"ok": False, "reason": msg, "checked_at": time.time(), "dir": str(d), "port": port})
-        log.warning(msg)
+        _warn_once(msg)
         return False, msg
 
     logs = d / "logs"
@@ -156,7 +171,7 @@ def start(*, dir: Any = None, port: int = DEFAULT_PORT) -> tuple[bool, str]:
         msg = "日志打不开：%s" % e
         with _lock:
             _state.update({"ok": False, "reason": msg, "checked_at": time.time(), "dir": str(d), "port": port})
-        log.warning("OCR 桥未启动：%s", msg)
+        _warn_once(msg)
         return False, msg
 
 def child_env(base: Any = None) -> dict[str, str]:
@@ -200,7 +215,7 @@ def _spawn_env() -> dict[str, str]:
         msg = "拉起失败：%s: %s" % (type(e).__name__, e)
         with _lock:
             _state.update({"ok": False, "reason": msg, "checked_at": time.time(), "dir": str(d), "port": port})
-        log.warning("OCR 桥未启动：%s", msg)
+        _warn_once(msg)
         return False, msg
     finally:
         try:
@@ -244,11 +259,17 @@ def watch(*, interval: int = 30, dir: Any = None, port: int = DEFAULT_PORT,
 
         def loop() -> None:
             last: bool | None = None
-            while not _watch_stop.wait(step):
+            delay = step
+            while not _watch_stop.wait(delay):
+                delay = step
                 try:
                     if enabled is not None and not enabled():
                         continue
                     ok, why = start(dir=dir, port=port)
+                    if not ok:
+                        # 没装 ocr-router / 没 node 这种是「这台机器不会自己好了」，
+                        # 按 30 秒的节奏空转只会在日志里刷同一句话，退避到 10 分钟。
+                        delay = min(max(delay * 2, step * 4), 600.0)
                     if on_change is not None and (last is None or ok != last):
                         try:
                             on_change(ok, why)

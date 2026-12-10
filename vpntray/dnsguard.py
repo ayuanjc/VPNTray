@@ -486,6 +486,20 @@ _watch_stop = threading.Event()
 _watch_thread: threading.Thread | None = None
 
 
+def _next_delay(interval: float, restarts: int) -> float:
+    """自检间隔退避。
+
+    上游整条不通时（校园网掉线、拨号断了）每 60 秒重启一次没有意义，
+    只会把 app.log 刷成瀑布、盖掉真正有用的那几行：失败一次间隔翻倍，
+    10 分钟封顶；探测恢复后由调用方复位成 interval。
+    """
+    try:
+        base = max(1.0, float(interval))
+    except (TypeError, ValueError):
+        base = 20.0
+    n = max(0, int(restarts or 0))
+    return min(base * (2 ** min(n, 5)), 600.0)
+
 def watch(interval: float = 20.0, enabled=None) -> None:
     """隔一会儿看一眼，别让兜底"悄悄死掉"。
 
@@ -510,7 +524,10 @@ def watch(interval: float = 20.0, enabled=None) -> None:
 
     def loop() -> None:
         bad = 0
-        while not _watch_stop.wait(interval):
+        restarts = 0
+        delay = interval
+        while not _watch_stop.wait(delay):
+            delay = interval
             try:
                 if not on():
                     if _guard is not None and _guard.running:
@@ -524,15 +541,24 @@ def watch(interval: float = 20.0, enabled=None) -> None:
                 r = probe(port=_guard.port, timeout=1.0)
                 if r.get("ok"):
                     bad = 0
+                    restarts = 0
                     continue
                 bad += 1
                 _guard.last_error = str(r.get("error") or "")
                 if bad >= 3:
-                    log.warning("DNS 兜底连续 %d 次探测失败（%s），重启一次", bad, _guard.last_error)
+                    restarts += 1
+                    # 上游整条不通时（校园网掉线、拨号断了、运营商故障）每 60 秒
+                    # 重启一次只会把 app.log 刷成瀑布，还盖掉真正有用的那几行。
+                    # 首次说清楚，之后每 5 次提醒一次；自检间隔按次数退避到 10 分钟。
+                    if restarts == 1 or restarts % 5 == 0:
+                        log.warning("DNS 兜底连续 %d 次探测失败（%s），第 %d 次重启：上游可能整条不通",
+                                    bad, _guard.last_error, restarts)
                     _guard.stop()
                     time.sleep(0.3)
                     _guard.start()
                     bad = 0
+                    delay = _next_delay(interval, restarts)
+                    log.info("DNS 兜底 %d 秒后再自检（已重启 %d 次）", int(delay), restarts)
             except Exception:
                 pass
 

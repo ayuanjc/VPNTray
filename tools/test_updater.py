@@ -114,7 +114,7 @@ print("== stage：生成的 bat ==")
 w = base / "w6"
 w.mkdir(parents=True, exist_ok=True)
 bat = updater.stage(root, w, target_root=base / "target")
-txt = bat.read_bytes().decode("gbk")
+txt = bat.read_bytes().decode("utf-8")
 chk("bat 存在", bat.exists())
 chk("bat 含 robocopy /E", "robocopy" in txt and "/E" in txt)
 chk("bat 会等进程退出", "tasklist" in txt)

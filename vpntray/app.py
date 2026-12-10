@@ -2209,8 +2209,13 @@ class App:
         raw = [str(m) for m in (g.get("all") or [])
                if m and str(m) != cur and str(m) != configgen.AI_GROUP]
         if not raw:
-            log.warning("AI 组里没有其它可切节点")
-            return
+            # 组里只有一个成员时这句每 2 分钟来一次，纯粹是噪声：说一遍就够，
+            # 而且要说清能做什么，不只是陈述「没有可切的」。
+            if not getattr(self, "_ai_heal_said", False):
+                self._ai_heal_said = True
+                log.warning("AI 组里只有当前这一个节点，没有可换的：给 AI 组多加几个节点，或在「分流 → AI」里换一个不在封锁名单的地区")
+            else:
+                log.debug("AI 组里没有其它可切节点")
         # 先用实测结果：能过 api.openai.com 的按快慢排，前面几个才值得断流去试
         measured = [n for _ms, n in self.ai_ranking(limit=0)
                     if n != cur and n != configgen.AI_GROUP]
@@ -2500,14 +2505,28 @@ class App:
             ok_ai, why_ai = self._probe_ai(8.0)
             if ok_ai:
                 if getattr(self, "_ai_fail", 0):
-                    log.info("AI 通道恢复正常")
+                    log.info("AI 通道恢复正常（之前连续失败 %d 次）", self._ai_fail)
                 self._ai_fail = 0
+                self._ai_heal_at = 0.0
+                self._ai_heal_said = False
                 return
+            # 计数只累加，不在自愈时清零：清零会让日志永远停在「连续 1 次 /
+            # 连续 2 次」之间来回跳，看不出到底坏了多久。
             self._ai_fail = getattr(self, "_ai_fail", 0) + 1
-            log.warning("AI 通道探测失败（连续 %d 次）：%s", self._ai_fail, why_ai)
-            if self._ai_fail < 2:
+            n = self._ai_fail
+            # 出口地区被拒这种事不会自己好，一分钟一条 WARNING 只会把真正有用的
+            # 几行挤掉（用户导出的日志里九成是这句）。前两次说清楚，之后每 10 次
+            # 提醒一次，其余进 debug 让日志只留结论。
+            if n <= 2 or n % 10 == 0:
+                log.warning("AI 通道探测失败（连续 %d 次）：%s", n, why_ai)
+            else:
+                log.debug("AI 通道探测失败（连续 %d 次）：%s", n, why_ai)
+            if n < 2:
                 return
-            self._ai_fail = 0
+            now = time.time()
+            if now < getattr(self, "_ai_heal_at", 0.0):
+                return      # 自愈要断流切节点，10 分钟内不重复折腾同一条线
+            self._ai_heal_at = now + 600.0
             try:
                 self._heal_ai()
             except Exception as e:  # noqa: BLE001
