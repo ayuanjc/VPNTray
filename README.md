@@ -7,7 +7,21 @@
 
 [下载最新版本](https://github.com/ayuanjc/VPNTray/releases/latest) · [首次使用手册](首次使用.txt) · [设计文档](docs/)
 
-![控制台截图](assets/screenshot.png)
+![控制台概览](assets/screenshot-overview.png)
+
+### 界面预览
+
+**节点**
+
+![节点](assets/screenshot-nodes.png)
+
+**分流**
+
+![分流](assets/screenshot-rules.png)
+
+**AI**
+
+![AI](assets/screenshot-ai-1.5.2.png)
 
 ## 项目简介
 
