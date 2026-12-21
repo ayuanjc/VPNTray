@@ -16,21 +16,37 @@ from vpntray.app import App
 
 
 class _FakeRegistry:
+    """模拟 Windows 的 HKCU\\Environment。
+
+    关键一点：**环境变量名不区分大小写**。真实注册表里 HTTPS_PROXY 与
+    https_proxy 是同一个值 —— 写一个会覆盖另一个，删一个会把整个值删掉。
+    如果用普通 dict 直接存四个键，就会掩盖「先还原大写值、随后小写空值把它
+    一起删掉」这类 bug，所以这里统一按大写归并。
+    """
+
     def __init__(self, env=None):
-        self.env = dict(env or {})
+        self.env = {k.upper(): v for k, v in (env or {}).items()}
         self.writes = []
+
+    def get(self, name, default=None):
+        return self.env.get(name.upper(), default)
 
     def read(self, keys=None):
         names = aienv.PROXY_KEYS + (aienv.NO_PROXY_KEY,) if keys is None else tuple(keys)
-        return {k: self.env[k] for k in names if k in self.env}
+        out = {}
+        for k in names:
+            v = self.env.get(k.upper())
+            if v is not None:
+                out[k] = v
+        return out
 
     def write(self, values):
         self.writes.append(dict(values))
         for k, v in values.items():
             if v == "":
-                self.env.pop(k, None)
+                self.env.pop(k.upper(), None)
             else:
-                self.env[k] = v
+                self.env[k.upper()] = v
         return ""
 
 
@@ -77,7 +93,7 @@ def test_cleanup_on_exit_removes_only_our_port_without_backup():
         res = aienv.cleanup_on_exit(7891)
         assert res["ok"] and res["changed"]
         assert "HTTPS_PROXY" not in sb.reg.env
-        assert "https_proxy" not in sb.reg.env
+        assert "HTTPS_PROXY" not in sb.reg.env
         assert "ALL_PROXY" not in sb.reg.env
         # 用户自己的 7897 代理不能被误删
         assert sb.reg.env["HTTP_PROXY"] == "http://127.0.0.1:7897"
@@ -121,7 +137,7 @@ def test_apply_then_exit_cleanup_roundtrip():
         res = aienv.apply(7891)
         assert res["ok"]
         assert sb.reg.env["HTTPS_PROXY"] == "http://127.0.0.1:7891"
-        assert sb.reg.env["http_proxy"] == "http://127.0.0.1:7891"
+        assert sb.reg.env["HTTP_PROXY"] == "http://127.0.0.1:7891"
         assert (sb.tmp / aienv.BACKUP_NAME).exists()
         res2 = aienv.cleanup_on_exit(7891)
         assert res2["ok"] and res2["changed"]
@@ -151,3 +167,36 @@ def test_app_cleanup_hook_uses_mixed_port():
     finally:
         aienv.cleanup_on_exit = old
     assert called == [7892]
+
+
+def test_backup_value_survives_case_insensitive_delete():
+    """回归：备份里的用户代理不能被「小写空值的删除」连带删掉。
+
+    Windows 环境变量名不区分大小写，HTTPS_PROXY 与 https_proxy 是同一个注册表值。
+    早期写法照 PROXY_KEYS 的四个写法逐个写回，备份里通常只有大写那份，
+    于是 https_proxy="" 的 DeleteValue 把刚还原好的 HTTPS_PROXY 一起删了 ——
+    用户原本指向公司代理的变量就此永久丢失。
+    """
+    env = {
+        "HTTPS_PROXY": "http://127.0.0.1:7891",
+        "HTTP_PROXY": "http://127.0.0.1:7891",
+    }
+    with _Sandbox(env) as sb:
+        (sb.tmp / aienv.BACKUP_NAME).write_text(
+            json.dumps({"env": {"HTTPS_PROXY": "http://corp-proxy:8080"}, "port": 7891}),
+            encoding="utf-8")
+        res = aienv.cleanup_on_exit(7891)
+        assert res["ok"] and res["changed"]
+        assert sb.reg.env["HTTPS_PROXY"] == "http://corp-proxy:8080"
+
+
+def test_backup_with_both_http_and_https_restored():
+    env = {"HTTPS_PROXY": "http://127.0.0.1:7891", "HTTP_PROXY": "http://127.0.0.1:7891"}
+    with _Sandbox(env) as sb:
+        (sb.tmp / aienv.BACKUP_NAME).write_text(
+            json.dumps({"env": {"HTTPS_PROXY": "http://p1:8080",
+                                "HTTP_PROXY": "http://p2:8080"}, "port": 7891}),
+            encoding="utf-8")
+        aienv.cleanup_on_exit(7891)
+        assert sb.reg.env["HTTPS_PROXY"] == "http://p1:8080"
+        assert sb.reg.env["HTTP_PROXY"] == "http://p2:8080"

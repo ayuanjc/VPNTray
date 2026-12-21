@@ -310,8 +310,13 @@ def clear(mixed_port: int | None = None) -> dict[str, Any]:
             except (TypeError, ValueError):
                 port = None
         values: dict[str, str] = {}
-        for name in PROXY_KEYS + (NO_PROXY_KEY,):
-            val = str(old.get(name) or "")
+        # Windows 的环境变量名**不区分大小写**：HTTPS_PROXY 与 https_proxy 落在同一个
+        # 注册表值上。备份里通常只有大写那份，若照 PROXY_KEYS 的四个写法逐个写回，
+        # 小写那份会算出 ""，DeleteValue 就把刚还原好的大写值一起删掉 ——
+        # 用户原本指向公司代理的 HTTPS_PROXY 会这样永久丢失。
+        # 因此这里只按规范名（大写）写一次，小写变体由系统共享同一个值。
+        for name in ("HTTPS_PROXY", "HTTP_PROXY", NO_PROXY_KEY):
+            val = str(old.get(name) or old.get(name.lower()) or "")
             # 旧版本可能把指向死端口的脏值当原值备份；退出时绝不能原样装回去
             if name in PROXY_KEYS and _is_our_proxy(val, port):
                 val = ""
