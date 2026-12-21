@@ -17,7 +17,7 @@ import argparse
 import sys
 import time
 
-from . import configgen, logger, subscription, sysproxy
+from . import aienv, configgen, logger, subscription, sysproxy
 from .api import MihomoAPI
 from .app import App
 from .kernel import Kernel
@@ -117,6 +117,9 @@ def _main(argv: list[str] | None = None) -> int:
                 return 2
         sysproxy.disable()
         pid = _kill_by_port(mixed)
+        res = aienv.cleanup_on_exit(mixed)
+        if res.get("changed"):
+            _out("已清理代理环境变量")
         _out(f"已停止（内核 pid={pid}）" if pid else "没有发现正在监听的内核")
         return 0
 

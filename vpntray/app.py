@@ -17,7 +17,7 @@ from typing import Any, Callable
 import requests
 
 from . import __version__ as _VERSION
-from . import aiaccounts, aiconsist, ai_exitmap, aisticky, autostart, campus, configgen, disguise, dnsguard, doctor, github_ops, hotspot, kernel as kernel_mod, modules as modules_mod, netguard, ocrbridge, purity, subscription, sysproxy
+from . import aiaccounts, aiconsist, ai_exitmap, aienv, aisticky, autostart, campus, configgen, disguise, dnsguard, doctor, github_ops, hotspot, kernel as kernel_mod, modules as modules_mod, netguard, ocrbridge, purity, subscription, sysproxy
 from .api import ApiError, MihomoAPI
 from .kernel import Kernel
 from .paths import BIN, CONFIG, DELAYS, LOGS, SUB_CACHE, UI_DIR, ensure_dirs
@@ -409,6 +409,7 @@ class App:
             except Exception as e:  # noqa: BLE001
                 log.warning("断开时还原系统代理失败: %s", e)
             self.kernel.stop()
+            self._cleanup_proxy_env("断开时")
             self._set(phase="已断开", kernel_ok=False, busy="", sysproxy_hold=False)
             log.info("已断开代理（进程仍在运行）")
             return {"ok": True, "on": False, "error": ""}
@@ -1300,6 +1301,23 @@ class App:
             self._spawn("sub-update", lambda: self.update_subscription(True))
         return True, ""
 
+    def _cleanup_proxy_env(self, where: str) -> None:
+        """还原本软件写进用户环境变量（HKCU Environment 键）的代理变量。
+
+        以前退出只还原 WinINET 系统代理，没管 HTTP_PROXY / HTTPS_PROXY；退出后
+        7891 没人监听，Node / Python / git / Codex 等读环境变量的程序会去连死端口，
+        表现成「一退出 VPNTray 就连不上网」。断开内核时也一样要清。
+        """
+        try:
+            res = aienv.cleanup_on_exit(_int(self.settings.get("mixed_port"), 7891, 1024, 65535))
+            if res.get("ok"):
+                if res.get("changed"):
+                    log.info("%s：已清理代理环境变量（%s）", where, res.get("note") or "")
+            else:
+                log.warning("%s：清理代理环境变量失败：%s", where, res.get("error"))
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s：清理代理环境变量失败: %s", where, e)
+
     def shutdown(self) -> None:
         with self._lock:
             if self._shutting:
@@ -1314,6 +1332,7 @@ class App:
             except Exception as e:  # noqa: BLE001
                 log.warning("还原系统代理失败: %s", e)
         self.kernel.stop()
+        self._cleanup_proxy_env("退出时")
         try:
             dnsguard.stop()
         except Exception as e:  # noqa: BLE001

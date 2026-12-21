@@ -16,18 +16,25 @@ from __future__ import annotations
 
 import ctypes
 import json
+import logging
 import pathlib
 import shutil
 import socket
 import ssl
 import time
 import winreg
-from typing import Any
+from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 from . import paths
 
+log = logging.getLogger("aienv")
+
 ENV_KEY = r"Environment"
 PROXY_KEYS = ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")
+# 有些工具也认 ALL_PROXY；清理时一起看，但只清指向本机端口的，不动用户自己的代理
+ALL_PROXY_KEYS = ("ALL_PROXY", "all_proxy")
+SCAN_KEYS = PROXY_KEYS + ALL_PROXY_KEYS
 NO_PROXY_KEY = "NO_PROXY"
 BACKUP_NAME = "aienv-backup.json"
 
@@ -54,12 +61,13 @@ def _backup_path() -> pathlib.Path:
     return pathlib.Path(paths.DATA) / BACKUP_NAME
 
 
-def _read_env() -> dict[str, str]:
+def _read_env(keys: Iterable[str] | None = None) -> dict[str, str]:
     """读 HKCU 的 Environment 键 里我们关心的键（读不到就是没设）。"""
+    names = PROXY_KEYS + (NO_PROXY_KEY,) if keys is None else tuple(keys)
     out: dict[str, str] = {}
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ENV_KEY) as k:
-            for name in PROXY_KEYS + (NO_PROXY_KEY,):
+            for name in names:
                 try:
                     v, _ = winreg.QueryValueEx(k, name)
                     out[name] = str(v)
@@ -109,6 +117,39 @@ def _merge_no_proxy(old: str) -> str:
             parts.append(want)
             low.add(want.lower())
     return ",".join(parts)
+
+
+def _is_our_proxy(value: Any, port: int | None = None) -> bool:
+    """判断环境变量值是不是指向本机代理端口（127.0.0.1 / localhost / ::1）。"""
+    v = str(value or "").strip()
+    if not v:
+        return False
+    if "://" not in v:
+        v = "http://" + v
+    try:
+        u = urlsplit(v)
+        host = (u.hostname or "").lower()
+        got = u.port
+    except ValueError:
+        return False
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        return False
+    if port is None:
+        return True
+    try:
+        return int(got) == int(port)
+    except (TypeError, ValueError):
+        return False
+
+
+def _cleanup_loopback(port: int | None) -> tuple[list[str], str]:
+    """删掉指向本机代理端口的变量；返回 (被删的键, 错误)。"""
+    cur = _read_env(SCAN_KEYS)
+    values = {name: "" for name in SCAN_KEYS if _is_our_proxy(cur.get(name), port)}
+    if not values:
+        return [], ""
+    err = _write_env(values)
+    return ([] if err else sorted(values)), err
 
 
 def _tls_ok(sock: socket.socket, host: str, timeout: float = TLS_TIMEOUT) -> tuple[bool, str]:
@@ -207,7 +248,7 @@ def status(mixed_port: int = 7891, probe: bool = False) -> dict[str, Any]:
         "applied": cur.strip().lower() == want,
         "mixed_port": int(mixed_port),
         "has_backup": _backup_path().exists(),
-        "note": "环境变量只对新开的终端生效；已在跑的 Claude Code / Codex 要重启。",
+        "note": "环境变量只对新开的终端生效；已在跑的 Claude Code / Codex 要重启。退出或断开 VPNTray 时会自动还原。",
     }
 
 
@@ -235,21 +276,50 @@ def apply(mixed_port: int = 7891) -> dict[str, Any]:
     if err:
         return {"ok": False, "error": err}
     return {"ok": True, "applied": True, "env": values,
-            "note": "已指向 %s。新开终端生效；已开的窗口要重开。" % url}
+            "note": "已指向 %s。新开终端生效；已开的窗口要重开。退出或断开 VPNTray 时会自动还原。" % url}
 
 
-def clear() -> dict[str, Any]:
-    """还原到备份里的原值（没有备份就只删我们自己写的那几个键）。"""
+def clear(mixed_port: int | None = None) -> dict[str, Any]:
+    """还原到备份里的原值；没有备份就只删指向本机代理端口的键。
+
+    mixed_port 用来限定范围：只清指向 VPNTray mixed 端口的 HTTP(S)_PROXY / ALL_PROXY，
+    不碰用户自己的 7897 之类本地代理。退出或断开时必须调用 —— 否则 7891 一停，
+    读环境变量的 Node / Python / git / Codex 会一直连死端口。
+    """
     bak = _backup_path()
+    port = int(mixed_port) if mixed_port else None
     if bak.exists():
         try:
             data = json.loads(bak.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            return {"ok": False, "error": "备份读取失败，不敢乱删：%s" % e}
+            removed, err = _cleanup_loopback(port)
+            if err:
+                return {"ok": False, "error": err}
+            return {"ok": True, "applied": False, "removed": removed, "changed": bool(removed),
+                    "note": "备份读取失败，已按本机端口清理环境变量：%s" % e}
         old = data.get("env") if isinstance(data, dict) else None
         if not isinstance(old, dict):
-            return {"ok": False, "error": "备份内容不认识，未做改动"}
-        values = {name: str(old.get(name) or "") for name in PROXY_KEYS + (NO_PROXY_KEY,)}
+            removed, err = _cleanup_loopback(port)
+            if err:
+                return {"ok": False, "error": err}
+            return {"ok": True, "applied": False, "removed": removed, "changed": bool(removed),
+                    "note": "备份内容不认识，已按本机端口清理环境变量"}
+        if port is None and isinstance(data, dict) and data.get("port"):
+            try:
+                port = int(data.get("port"))
+            except (TypeError, ValueError):
+                port = None
+        values: dict[str, str] = {}
+        for name in PROXY_KEYS + (NO_PROXY_KEY,):
+            val = str(old.get(name) or "")
+            # 旧版本可能把指向死端口的脏值当原值备份；退出时绝不能原样装回去
+            if name in PROXY_KEYS and _is_our_proxy(val, port):
+                val = ""
+            values[name] = val
+        current = _read_env(SCAN_KEYS)
+        for name in ALL_PROXY_KEYS:
+            if _is_our_proxy(current.get(name), port):
+                values[name] = ""
         err = _write_env(values)
         if err:
             return {"ok": False, "error": err}
@@ -257,19 +327,25 @@ def clear() -> dict[str, Any]:
             bak.unlink()
         except OSError:
             pass
-        return {"ok": True, "applied": False, "restored": values,
-                "note": "已还原成原来的环境变量（没有的键已删除）。"}
-    # 没有备份：只删值形如本机代理的键，别动用户自己的设置
-    cur = _read_env()
-    values = {}
-    for name in PROXY_KEYS:
-        v = (cur.get(name) or "").strip().lower()
-        if v.startswith("http://127.0.0.1:") or v.startswith("http://localhost:"):
-            values[name] = ""
-    if not values:
-        return {"ok": True, "applied": False, "note": "没有本软件设过的代理变量，未做改动。"}
-    err = _write_env(values)
+        removed = sorted(k for k, v in values.items() if v == "")
+        return {"ok": True, "applied": False, "restored": values, "removed": removed,
+                "changed": True, "note": "已还原成原来的环境变量（没有的键已删除）。"}
+    removed, err = _cleanup_loopback(port)
     if err:
         return {"ok": False, "error": err}
-    return {"ok": True, "applied": False, "note": "已删掉指向本机代理的环境变量。"}
+    if not removed:
+        return {"ok": True, "applied": False, "removed": [], "changed": False,
+                "note": "没有本软件设过的代理变量，未做改动。"}
+    return {"ok": True, "applied": False, "removed": removed, "changed": True,
+            "note": "已删掉指向本机代理的环境变量。"}
+
+
+def cleanup_on_exit(mixed_port: int = 7891) -> dict[str, Any]:
+    """退出 / 断开 / 停内核时调用：还原代理环境变量，防止指向已关闭的端口。"""
+    res = clear(mixed_port=mixed_port)
+    if res.get("ok") and res.get("changed"):
+        log.info("环境变量清理：%s", res.get("note") or "")
+    elif not res.get("ok"):
+        log.warning("环境变量清理失败：%s", res.get("error"))
+    return res
 

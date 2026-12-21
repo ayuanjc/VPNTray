@@ -483,6 +483,24 @@ python -m pytest tests -q           # 单元测试
 
 ## 11. 更新日志
 
+### 1.5.2 — 退出/断开时还原代理环境变量，不再“一退出就连不上网”
+
+退出 VPNTray 只还原了 WinINET 系统代理；以前为 Claude Code / Codex 写进用户环境变量
+（HKCU Environment 键）的 HTTP_PROXY / HTTPS_PROXY / NO_PROXY 还可能指着已经关闭的
+127.0.0.1:7891。浏览器看起来正常，但 Node / Python / git / Codex 这类读环境变量的程序
+全部连接死端口，用户看到的就是“一退出 VPNTray 就连不上网”。
+
+- 退出程序（shutdown）、界面“断开连接”（power off）和命令行 down 停内核后，都会调用
+  aienv.cleanup_on_exit() 还原代理环境变量：有备份就还原备份，没有备份就只删除指向本机
+  mixed 端口的 HTTP(S)_PROXY / ALL_PROXY，不动用户自己的 7897 等本机代理。
+- 如果旧版本曾把指向死端口的值当原值存进 aienv-backup.json，还原时会丢弃该值而不是原样
+  装回去；备份损坏时也仍然只清理本机代理端口，绝不留下死代理环境变量。
+- AI 页的环境变量提示补充：退出或断开 VPNTray 时会自动还原。
+- 新增 tests/test_aienv.py 7 例（端口匹配、只清本机端口、备份还原、apply → 退出清理往返、
+  损坏备份仍清理、App 退出钩子传 mixed_port）。
+
+全量测试 525 passed、1 skipped。
+
 ### 1.5.1 — 修好 OCR 桥：从 1.3.0 起它就没自动拉起来过
 
 1.3.0 给 OCR 桥加「拉起时摘掉代理变量」时，两个新函数被插进了 start() 中间，
