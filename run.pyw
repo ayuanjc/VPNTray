@@ -36,6 +36,7 @@ if str(ROOT) not in sys.path:
 
 MUTEX_NAME = "Local\\VPNTray_SingleInstance_9f3a"
 _MUTEX_HANDLE = None
+_LOCK_FILE = None
 
 # 启动路标：logger 起来之前，每走一步往 data/logs/boot.log 记一行。
 # 2.5.1 之前这段路是黑的 —— 进程卡死时既没有窗口也没有日志，只能靠 py-spy
@@ -63,22 +64,49 @@ def _boot(step: str) -> None:
 
 
 def _already_running() -> bool:
-    """命名互斥体保证单实例。
+    """单实例判断：独占文件锁为主，命名互斥体为辅。
 
-    用 Local\\ 而不是 Global\\：Global 命名对象要 SeCreateGlobalPrivilege，
-    普通用户拿不到时 CreateMutexW 直接失败，判断就永远返回 False ——
-    于是两个实例都起来了，第二个会把第一个的内核顶掉。
+    以前只靠互斥体，且「端口没起来就当空壳接管」—— 第一个实例启动慢
+    （拉订阅、起内核）时，第二个进程等 16 秒等不到控制台就会真的再起一套，
+    两个内核抢 7891，系统代理指向谁看运气。用户体感是「网时好时坏」，
+    有时任务管理器里能看见两个 VPNTray。
+
+    现在用独占文件锁兜底：系统在进程退出时自动释放锁，不会残留；
+    拿不到锁 = 已有一个主实例活着，直接退出，绝不接管。
     """
-    global _MUTEX_HANDLE
+    global _MUTEX_HANDLE, _LOCK_FILE
+    if _LOCK_FILE is None:
+        try:
+            import msvcrt
+            from vpntray import paths
+
+            paths.ensure_dirs()
+            f = open(paths.DATA / ".instance.lock", "a+")
+            try:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                f.close()
+                return True                    # 锁被别的主实例占着
+            try:
+                f.seek(0)
+                f.truncate()
+                f.write(str(os.getpid()))
+                f.flush()
+            except OSError:
+                pass
+            _LOCK_FILE = f                     # 留到进程退出，系统自动释放
+        except Exception:  # noqa: BLE001
+            pass                               # 锁文件出问题时不拦，宁可启动
+    # 互斥体继续创建，留给外部工具/旧逻辑识别“有实例在跑”，但它不再是判据
     try:
         k32 = ctypes.windll.kernel32
         h = k32.CreateMutexW(None, False, MUTEX_NAME)
-        if not h:                     # 拿不到句柄就别拦，宁可多开也别打不开
-            return False
-        _MUTEX_HANDLE = h             # 留到进程退出，系统自动释放
-        return k32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+        if h:
+            _MUTEX_HANDLE = h
     except Exception:  # noqa: BLE001
-        return False
+        pass
+    return False
 
 
 def _msgbox(text: str, flags: int = 0x40, seconds: float = 12.0) -> None:
@@ -293,19 +321,12 @@ def _second_instance() -> bool:
             "VPNTray.exe 后重开。"
         )
         return True
-    _boot("接管：互斥体是空壳（面板、内核、进程都没了）")
-    try:
-        from vpntray import logger as _lg2  # noqa: PLC0415
-        from vpntray import paths as _p2  # noqa: PLC0415
-
-        _p2.ensure_dirs()
-        _lg2.setup()
-        _lg2.get("main").warning(
-            "单实例互斥体还在，但面板和内核都没应答（上次异常退出留下的空壳），本次直接接管启动"
-        )
-    except Exception:  # noqa: BLE001
-        pass
-    return False
+    _boot("已有实例的锁还在，但面板/内核没应答：不接管，退出")
+    _msgbox(
+        "VPN Tray 已经在运行（控制台还没起来）。\n\n"
+        "等几秒再双击；如果一直打不开，到任务管理器结束 VPNTray.exe 后重开。"
+    )
+    return True
 
 
 def main() -> int:
