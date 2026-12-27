@@ -2367,6 +2367,12 @@ function renderAI() {
   h += '<div class="l"><span class="k">地区</span><span class="v dim">' + esc(bits.join(' · ') || '—') + '</span></div>';
   h += '</div>';
   h += '<div style="margin-top:10px"><select class="sel" id="aiNode" style="width:100%"' + (on ? '' : ' disabled') + '>' + nodeOptions(a.node) + '</select></div>';
+  // 固定 AI 节点：开了以后自愈 / 优选都不再改 AI 组，只在上面下拉框手动选时变。
+  // 对已经登录 ChatGPT / Claude 的账号，换节点 = 换出口 IP = 重新过风控。
+  if (a.pin) h += '<div class="note" style="color:var(--good)">🔒 已固定：探测失败也不会自动切换；要换节点请在上方下拉框选择。</div>';
+  h += '<div class="note" style="margin-top:8px"><label class="swl" title="开启后 AI 组不再自动切换（自愈、优选都不会动它），只在你手动选择时变">'
+    + '<span class="sw"><input type="checkbox" id="aiPin"' + (a.pin ? ' checked' : '') + (on ? '' : ' disabled') + '><i></i></span>'
+    + '固定节点（不自动切换）</label></div>';
   if (on && n(a.members) < 2) {
     var rg = (a.recommended || []).map(function (c) { return CC_NAME[c] || c; }).join(' / ');
     h += '<div class="note badc">只有 ' + n(a.members) + ' 个候选节点：它不通时没有备选，会反复报「出口地区不受支持」。'
@@ -3595,6 +3601,13 @@ document.addEventListener('change', async function (e) {
     var r3 = await api('/api/ai/toggle', { on: t.checked });
     if (r3.ok === false) toast(r3.error || '设置失败', 'bad'); else toast(t.checked ? 'AI 通道已启用' : 'AI 通道已关闭', 'good');
     setTimeout(refresh, 900);
+    return;
+  }
+  if (t.id === 'aiPin') {
+    var rpin = await api('/api/ai/pin', { on: t.checked });
+    if (rpin.ok === false) { toast(rpin.error || '设置失败', 'bad'); t.checked = !t.checked; return; }
+    toast(t.checked ? 'AI 节点已固定，不再自动切换' : 'AI 节点恢复自动选择', 'good');
+    setTimeout(refresh, 700);
     return;
   }
   if (t.id === 'aiNode' && t.value) {

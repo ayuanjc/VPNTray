@@ -486,6 +486,7 @@ class App:
         local_off = disguise.local_offset_hours()
         return {
             "enabled": bool(self.settings.get("ai_enabled", True)),
+            "pin": bool(self.settings.get("ai_pin", False)),
             "group": configgen.AI_GROUP,
             "node": cur,
             "delay": delays.get(cur),
@@ -686,6 +687,34 @@ class App:
         self.refresh_now()
         return True, ""
 
+    def set_ai_pin(self, on: bool) -> tuple[bool, str]:
+        """AI 节点锁定：开启后自愈/优选都不再改 AI 组，只随手动选择变。
+
+        截图里那个「选了美国 01 过一会儿自己变成别的」就是 _heal_ai 干的：
+        AI 探测连续失败 2 次就换节点。对不登录 AI 服务的人来说无所谓，
+        对已经登录 ChatGPT / Claude 的账号来说，换节点 = 换出口 IP = 重新过风控。
+        这个开关让用户自己选：稳定优先，还是自动恢复优先。
+        """
+        self.settings["ai_pin"] = bool(on)
+        if on:
+            # 固定"此刻真正在用的那个"，别让开关一开就被 _sync_ai_node 换掉
+            cur = str(self.settings.get("ai_node") or "")
+            now = str((self.state.get("proxies") or {}).get(
+                configgen.AI_GROUP, {}).get("now") or "")
+            if now and now != configgen.AI_GROUP:
+                cur = now
+            if cur:
+                self.settings["ai_node"] = cur
+                try:
+                    self.api.select(configgen.AI_GROUP, cur)
+                except ApiError:
+                    pass
+        self.settings.save()
+        log.info("AI 节点锁定：%s（%s）", "开启" if on else "关闭",
+                 self.settings.get("ai_node") or "未选")
+        self.notify("AI 节点已锁定，不再自动切换" if on else "AI 节点恢复自动选择")
+        return True, ""
+
     def _sync_ai_node(self) -> None:
         """AI 组钉一个「不会被 OpenAI 拒绝」的节点。
 
@@ -698,6 +727,16 @@ class App:
         if not self.settings.get("ai_enabled", True):
             return
         cur = str(self.settings.get("ai_node") or "")
+        # 用户已把 AI 节点锁死（ai_pin）：只把它同步进组，不重新挑。
+        # 否则切主节点 / 启动时会被 _sync_ai_node 按"最低延迟"换掉，
+        # 用户看到的就是"选好的美国 01 又自己变了"。
+        if self.settings.get("ai_pin"):
+            if cur:
+                try:
+                    self.api.select(configgen.AI_GROUP, cur)
+                except ApiError:
+                    pass
+                return
         if cur and not hotspot.is_blocked_region(cur, self.settings):
             try:
                 self.api.select(configgen.AI_GROUP, cur)
@@ -2233,6 +2272,11 @@ class App:
 
     def _heal_ai(self) -> None:
         """AI 节点挂了就在 AI 组里换一个**实测能通**的，别去动主节点。"""
+        if self.settings.get("ai_pin"):
+            # 用户锁死了节点：宁可探测报错也不换。换节点会换出口 IP，
+            # 对已登录的 AI 账号是实打实的风险（风控重新过一遍）。
+            log.debug("AI 节点已锁定（%s），跳过自愈切换", self.settings.get("ai_node") or "")
+            return
         proxies = self.state.get("proxies") or {}
         g = proxies.get(configgen.AI_GROUP) or {}
         cur = str(g.get("now") or "")
