@@ -1354,6 +1354,10 @@ class WebUI:
                     except FileNotFoundError:
                         return self._send(500, b"assets/index.html missing", "text/plain; charset=utf-8")
                     return self._send(200, html, "text/html; charset=utf-8")
+                if path == "/api/ping":
+                    # 轻量探测：不算 build_state（忙的时候 /api/state 要 1.3 秒，
+                    # 单实例探测等不到就必须多等 —— 见 run.pyw 的 _probe_console）
+                    return self._json({"ok": True, "ver": UI_VER})
                 if path == "/api/state":
                     try:
                         return self._json({"ok": True, "state": build_state(webui.app)})

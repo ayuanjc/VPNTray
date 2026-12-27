@@ -148,9 +148,9 @@ def _port_open(port: int, timeout: float = 0.35) -> bool:
 def _probe_console() -> int:
     """在跑的实例用的是哪个端口（7892 起滚动）。
 
-    认的是 /api/state 里的 ver 字段。2.5.1 之前这里读首页前 2KB 找
-    "VPN Tray 控制台"，而页面标题其实是 VPNTray —— 永远匹配不上，
-    于是「再点一次 exe 想打开控制台」每次都会掉进弹框分支。
+    认的是 /api/ping 或 /api/state 里的 ver 字段。优先 /api/ping：/api/state
+    要现算 build_state，忙时 1.3 秒+，短超时必然失败 —— 于是「再点一次 exe」
+    会以为没有实例、干等 26 秒弹框。ping 只回一个版本号，毫秒级。
     """
     import json
     import urllib.request
@@ -159,14 +159,19 @@ def _probe_console() -> int:
     for port in range(7892, 7900):
         if not _port_open(port):
             continue
-        try:
-            with opener.open(f"http://127.0.0.1:{port}/api/state", timeout=0.8) as r:
-                d = json.loads(r.read(65536).decode("utf-8", "ignore"))
-        except Exception:  # noqa: BLE001
-            continue
-        st = d.get("state") if isinstance(d, dict) else None
-        if isinstance(st, dict) and st.get("ver"):
-            return port
+        for path, timeout in (("/api/ping", 1.0), ("/api/state", 2.5)):
+            try:
+                with opener.open(f"http://127.0.0.1:{port}{path}", timeout=timeout) as r:
+                    d = json.loads(r.read(65536).decode("utf-8", "ignore"))
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(d, dict):
+                continue
+            if d.get("ver"):
+                return port
+            st = d.get("state")
+            if isinstance(st, dict) and st.get("ver"):
+                return port
     return 0
 
 
@@ -280,52 +285,29 @@ def _other_instances() -> list:
 
 
 def _second_instance() -> bool:
-    """判断「该不该由本进程接手」：True = 另一个活实例在，本进程退出。
+    """另一个主实例还活着 → 本进程退出（尝试打开它的控制台）。
 
-    判据是**有没有活的服务**，不是「互斥体在不在」。2026-11-07 16:37 那次，
-    上个实例猝死后互斥体留在系统里，之后 8 次双击全卡在「已经在运行了」的
-    模态框上：面板没起、内核没起、系统代理还指着 7891 —— 对外就是全网断。
-    现在只有面板（或至少内核端口）真的在，才认为另一个实例活着。
+    文件锁是硬判据（见 _already_running）：拿不到锁就说明确实有一个
+    主实例在运行，不需要再靠“端口探测不上就认定空壳、接管启动”那套猜法 ——
+    那正是快速双击时开出两个主进程的来源（第一个还在拉订阅，第二个等
+    16 秒等不到控制台就直接接管）。
     """
     if not _already_running():
         return False
+    # 已有主实例：最多等 3 秒看它的控制台是否已起（刚启动时可能还没监听）
     port = _probe_console()
     if not port:
-        for _ in range(12):          # 正常实例 2 秒内起面板，6 秒是给慢机器/热点的余量
+        for _ in range(6):
             time.sleep(0.5)
             port = _probe_console()
             if port:
                 break
-    _boot(f"mutex 已被占用 console={port} kernel={_port_open(7891)}")
+    _boot(f"已有实例在运行 console={port} kernel={_port_open(7891)}")
     if port:
         if not _open_existing(port):
             _msgbox("VPN Tray 已经在运行了。\n\n双击右下角托盘图标（绿色 V）可以打开控制台。")
-        return True
-    if _port_open(7891):
-        _msgbox("VPN Tray 已经在运行，但控制台还没起来。\n\n等几秒再点，或到任务管理器结束 VPNTray.exe 后重开。")
-        return True
-    others = _other_instances()
-    if others:
-        # 进程还在、端口没开 —— 多半是刚双击、正在读订阅/拉内核。等它，绝不抢。
-        _boot(f"另一个实例还活着 {others}，等待它就绪")
-        for _ in range(20):          # 最多 10 秒
-            time.sleep(0.5)
-            port = _probe_console()
-            if port:
-                if not _open_existing(port):
-                    _msgbox("VPN Tray 已经在运行了。\n\n双击右下角托盘图标（绿色 V）可以打开控制台。")
-                return True
-        _msgbox(
-            "VPN Tray 正在启动（进程还在，端口未就绪）。\n\n"
-            "稍等几秒再双击托盘图标；如果一直起不来，到任务管理器结束 "
-            "VPNTray.exe 后重开。"
-        )
-        return True
-    _boot("已有实例的锁还在，但面板/内核没应答：不接管，退出")
-    _msgbox(
-        "VPN Tray 已经在运行（控制台还没起来）。\n\n"
-        "等几秒再双击；如果一直打不开，到任务管理器结束 VPNTray.exe 后重开。"
-    )
+    else:
+        _msgbox("VPN Tray 已经在运行了（控制台还没起来）。\n\n等几秒再点，或到任务管理器结束 VPNTray.exe 后重开。")
     return True
 
 
