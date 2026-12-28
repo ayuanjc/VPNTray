@@ -101,6 +101,7 @@ DEFAULTS: dict[str, Any] = {
     # ——— AI 客户端专项（Claude Code / Codex）———
     "ai_enabled": True,             # AI 域名单独走「AI 稳定」组，不自动切换
     "ai_node": "",                  # 钉死的 AI 节点
+    "ai_pin": False,                # True = 锁死当前 AI 节点，自愈/优选都不再改它
     "ai_keep_alive": 30,            # 长连接保活（秒）
 
     # ——— AI 账号出口管理（1.4.0）———

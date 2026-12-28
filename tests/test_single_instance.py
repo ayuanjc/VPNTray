@@ -49,6 +49,34 @@ class Probe(unittest.TestCase):
         k32.CloseHandle(h1)
         k32.CloseHandle(h2)
 
+    def test_file_lock_blocks_second_process(self):
+        """独占文件锁：父进程持锁时，第二个进程必须拿到 already=True。"""
+        if sys.platform != "win32":
+            self.skipTest("文件锁只在 Windows 用 msvcrt")
+        import subprocess
+        import textwrap
+
+        code = textwrap.dedent('''
+            import importlib.util, json, sys, time
+            spec = importlib.util.spec_from_file_location("run_entry", sys.argv[1])
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            print(json.dumps({"already": m._already_running()}), flush=True)
+            time.sleep(10)
+        ''')
+        run_pyw = str(ROOT / "run.pyw")
+        p1 = subprocess.Popen([sys.executable, "-c", code, run_pyw],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            first = p1.stdout.readline()
+            p2 = subprocess.run([sys.executable, "-c", code, run_pyw],
+                                capture_output=True, timeout=30)
+            self.assertIn(b'"already": false', first)
+            self.assertIn(b'"already": true', p2.stdout)
+        finally:
+            p1.kill()
+            p1.wait(timeout=10)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

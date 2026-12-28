@@ -582,6 +582,12 @@ class WebUI:
             ok, err = app.set_ai_node(name)
             return {"ok": ok, "error": err}
 
+        def ai_pin(body):
+            """锁定 / 解锁 AI 节点：锁定后自愈与优选都不再改 AI 组。"""
+            on = _flag((body or {}).get("on", False), "on")
+            ok, err = app.set_ai_pin(on)
+            return {"ok": ok, "error": err, "ai": app.ai_status()}
+
         def ai_toggle(body):
             on = _flag((body or {}).get("on", True), "on")
             ok, err = app.set_ai_enabled(on)
@@ -929,6 +935,7 @@ class WebUI:
 
         return {
             "/api/ai/node": ai_node,
+            "/api/ai/pin": ai_pin,
             "/api/ai/toggle": ai_toggle,
             "/api/scene/node": scene_node,
             "/api/scene/toggle": scene_toggle,
@@ -1347,6 +1354,10 @@ class WebUI:
                     except FileNotFoundError:
                         return self._send(500, b"assets/index.html missing", "text/plain; charset=utf-8")
                     return self._send(200, html, "text/html; charset=utf-8")
+                if path == "/api/ping":
+                    # 轻量探测：不算 build_state（忙的时候 /api/state 要 1.3 秒，
+                    # 单实例探测等不到就必须多等 —— 见 run.pyw 的 _probe_console）
+                    return self._json({"ok": True, "ver": UI_VER})
                 if path == "/api/state":
                     try:
                         return self._json({"ok": True, "state": build_state(webui.app)})

@@ -649,14 +649,20 @@ def open_console(port: int = 7892) -> str:
                 log.info("原生窗口仍在启动中：%s（可 kill_pending() 兜杀）", err)
             return "window"
         log.warning("原生窗口起不来：%s", err)
-        # 大概率是 MOTW 拦住了程序集，清一次再试
-        if unblock_tree():
-            log.info("已清理 MOTW，重试一次")
-            good, err = spawn(port)
-            if good:
-                return "window"
-            log.warning("清 MOTW 后仍然起不来：%s", err)
-        _remember_native_bad(err)
+        # exit=6 是「后台端口 7892 没响应」（见本文件 main() 的 return 6）：
+        # 主程序还没起来/正在重启的时序问题，不是原生窗口坏。这种失败绝不能
+        # 记进 window-mode.json —— 否则等主程序好了也永远被带去浏览器窗口。
+        if "exit=6" in str(err):
+            log.info("后台端口未就绪（exit=6），不算原生窗口故障，不写 window-mode.json")
+        else:
+            # 大概率是 MOTW 拦住了程序集，清一次再试
+            if unblock_tree():
+                log.info("已清理 MOTW，重试一次")
+                good, err = spawn(port)
+                if good:
+                    return "window"
+                log.warning("清 MOTW 后仍然起不来：%s", err)
+            _remember_native_bad(err)
     elif ok:
         log.info("上次原生窗口在本机起不来，本轮直接走浏览器窗口")
     else:
